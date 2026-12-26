@@ -53,7 +53,7 @@ export function OverlayScreen({
         <div className="flex flex-col gap-3.5 p-4 pt-1 pb-8">{children}</div>
       </div>
       {footer && (
-        <footer className="flex flex-col border-t border-line px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)]">
+        <footer className="flex flex-col border-t border-line px-4 pt-2.5 pb-[calc(var(--safe-bottom)+10px)]">
           {footer}
         </footer>
       )}

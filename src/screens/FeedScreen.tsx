@@ -70,7 +70,7 @@ function Friends() {
 
   return (
     <div ref={list} className="flex flex-col gap-3.5">
-      <p className="text-[13px] text-muted">Other climbers here are sample data until the app has accounts.</p>
+      <p className="text-[13px] text-muted">Other climbers here are samples for now.</p>
       {posts.length === 0 ? (
         <Card>
           <h2 className="text-[17px] font-bold">Nothing here yet</h2>

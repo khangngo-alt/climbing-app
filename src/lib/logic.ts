@@ -374,6 +374,25 @@ export function bandLevels(bins: ArrayLike<number>): number[] {
   });
 }
 
+export type BeatBar = { height: number; peak: number; low: number };
+
+const QUIETEST_PEAK = 0.03; // so near-silence isn't blown up into movement
+
+/**
+ * One frame of the beat icon. Each bar is measured against its own recent high and low, because
+ * treble is always far quieter than bass, and bass rarely drops to nothing. Bars jump up with a beat and ease back down.
+ */
+export function moveBars(bars: BeatBar[], levels: number[]): BeatBar[] {
+  return levels.map((level, i) => {
+    const { height, peak, low } = bars[i] ?? { height: 0, peak: 0, low: level };
+    const newPeak = Math.max(level, peak * 0.995, QUIETEST_PEAK);
+    const newLow = Math.min(level, low + (newPeak - low) * 0.005);
+    const floor = newLow * 0.7; // not all the way, so a steady note still shows
+    const target = (level - floor) / (newPeak - floor);
+    return { height: height + (target - height) * (target > height ? 0.5 : 0.15), peak: newPeak, low: newLow };
+  });
+}
+
 // ------------------------------------------------------------------ gyms
 
 export type Place = { lat: number; lon: number };

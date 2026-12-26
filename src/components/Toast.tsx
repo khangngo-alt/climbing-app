@@ -9,8 +9,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 2800);
-    return () => clearTimeout(timer);
+    const hide = () => setToast(null);
+    const timer = setTimeout(hide, 2800);
+    // moving on dismisses it, so it doesn't cover something on the next screen
+    window.addEventListener('pointerdown', hide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointerdown', hide);
+    };
   }, [toast]);
 
   return (

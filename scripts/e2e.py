@@ -166,6 +166,17 @@ class App:
     def scroll_feed(self, top):
         self.page.get_by_role("tabpanel").evaluate("(el, top) => el.scrollTo(0, top)", top)
 
+    def keyboard(self, height):
+        """Pretend an iPhone keyboard this tall opened (0 = closed): it covers the page without resizing it."""
+        self.page.evaluate(
+            """(h) => {
+                Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - h });
+                visualViewport.dispatchEvent(new Event('resize'));
+            }""",
+            height,
+        )
+        self.page.wait_for_timeout(350)
+
     def drag_sheet(self, by):
         """Drag the open sheet by its top. Down is positive."""
         self.page.wait_for_timeout(300)  # let it finish sliding in
@@ -291,6 +302,10 @@ def feed(app, **_):
     app.see("Check your wording")
     app.tap("Edit")
     page.get_by_label("Comment", exact=True).fill("Huge send!")
+    app.keyboard(336)
+    box = page.get_by_label("Comment", exact=True).bounding_box()
+    assert box["y"] + box["height"] <= page.evaluate("innerHeight") - 336, "the keyboard must not cover the comment box"
+    app.keyboard(0)
     app.tap("Add 🔥", "Send")
     app.see("Huge send!🔥")
     app.tap("Options for comment by Khang", "Delete comment")
@@ -971,6 +986,10 @@ def settings(app, **_):
     page.get_by_label("Phone Number").fill("12")
     app.see("doesn’t look like a phone number")
     page.get_by_label("Phone Number").fill("+1 (555) 010-0222")
+    app.keyboard(336)
+    box = page.get_by_label("Phone Number").bounding_box()
+    assert box["y"] + box["height"] <= page.evaluate("innerHeight") - 336, "the keyboard must not cover the field"
+    app.keyboard(0)
     with page.expect_file_chooser() as chooser:
         app.tap("Change profile picture")
     chooser.value.set_files(str(ROOT / "public" / "demo" / "cave.jpg"))

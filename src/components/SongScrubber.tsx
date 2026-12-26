@@ -100,7 +100,7 @@ export function SongScrubber({ picked, onDone }: { picked: PickedSong; onDone: (
         )}
         <SongCredit storeUrl={song.storeUrl} />
       </div>
-      <footer className="flex flex-col border-t border-line px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)]">
+      <footer className="flex flex-col border-t border-line px-4 pt-2.5 pb-[calc(var(--safe-bottom)+10px)]">
         <Button kind="primary" onClick={() => onDone({ song, ...segment })}>
           Use this song
         </Button>

@@ -50,7 +50,7 @@ export function DragSheet({ title, onClose, children, footer }: { title: string;
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative flex animate-rise flex-col rounded-t-[32px] bg-card motion-reduce:animate-none ${
+        className={`relative flex animate-rise flex-col keyboard:h-[92%]! rounded-t-[32px] bg-card motion-reduce:animate-none ${
           drag === null ? 'transition-[height,transform] duration-200 ease-out motion-reduce:transition-none' : ''
         }`}
         // up makes it taller; down slides it away
@@ -77,7 +77,7 @@ export function DragSheet({ title, onClose, children, footer }: { title: string;
           </button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
-        {footer && <footer className="shrink-0 border-t border-line pb-[calc(env(safe-area-inset-bottom)+10px)]">{footer}</footer>}
+        {footer && <footer className="shrink-0 border-t border-line pb-[calc(var(--safe-bottom)+10px)]">{footer}</footer>}
       </div>
     </div>
   );

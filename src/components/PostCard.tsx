@@ -111,7 +111,8 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
           quiet={autoplay}
           watchId={autoplay ? post.id : undefined}
           gym={gym}
-          height={400}
+          // in the feed, short enough that the first caption shows above the floating bar
+          height={autoplay ? 'clamp(300px, calc(100dvh - 520px), 400px)' : 400}
         >
           <ClimbBadges post={post} onVideo />
         </VideoClip>

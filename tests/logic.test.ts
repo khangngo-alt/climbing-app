@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   bandLevels,
+  moveBars,
   bestClip,
   clampSegment,
   cleanCode,
@@ -452,6 +453,17 @@ test('beat levels follow each part of the sound', () => {
   const bass = bandLevels(new Uint8Array(256).fill(255, 0, 5));
   assert.deepEqual(bass, [1, 0, 0, 0]);
   assert.ok(bandLevels(new Uint8Array(8)).every((n) => n === 0)); // few bins: no dividing by zero
+});
+
+test('beat bars: quiet highs still move, silence stays still, and drops ease out', () => {
+  let bars = moveBars([], [0.9, 0.05]);
+  for (let i = 0; i < 20; i++) bars = moveBars(bars, [0.9, 0.05]);
+  assert.ok(bars.every((b) => b.height > 0.95 && b.height <= 1)); // each against its own peak
+  const [dropped] = moveBars(bars, [0, 0]);
+  assert.ok(dropped.height > 0.7 && dropped.height < bars[0].height);
+  let quiet = moveBars([], [0, 0.001]);
+  for (let i = 0; i < 20; i++) quiet = moveBars(quiet, [0, 0.001]);
+  assert.ok(quiet.every((b) => b.height < 0.05));
 });
 
 test('nearby gyms are sorted by distance, without duplicates or nameless places', () => {

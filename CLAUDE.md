@@ -49,7 +49,7 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 
 **Song lists.** The picker's Recommended tab is one `lookup` for a fixed list of artist ids; Trending is Apple's top-songs feed plus a `lookup`, because the feed lacks song lengths. Apple limits request rates, so both are fetched once per visit.
 
-**Beat icon.** `musicLevels` reads the shared audio element through Web Audio. Routing an element can't be undone and a suspended context silences it, so it only happens after a tap, once the context is running, and only on the `crossOrigin` element. Songs that can't load that way play on a second, plain element. `BeatIcon` shows `data-mode="live"`, or `"pulse"` when levels can't be read.
+**Beat icon.** `musicLevels` reads the shared audio element through Web Audio. Routing an element can't be undone and a suspended context silences it, so it only happens after a tap, once the context is running, and only on the `crossOrigin` element. Songs that can't load that way play on a second, plain element. `moveBars` in `logic.ts` scales each bar to its own recent high and low. `BeatIcon` shows `data-mode="live"`, or `"pulse"` when levels can't be read.
 
 **Gyms.** `src/lib/gymService.ts` is the only file that knows about OpenStreetMap. It sends a position rounded to about 1 km and never stores it. Gym ids are samples from `seed.ts`, `osm-…` or `typed-…`; the last two live in `state.gyms`, so use `useGymName` to show a name. Picking a gym goes through `GymPicker`, which adds it to the state.
 
@@ -65,5 +65,6 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 - Apple's Search API terms bar syncing song previews with video. This is a prototype-only choice; see README before any release.
 - `font-display` (Instrument Serif, bundled through `@fontsource`) is used only on the climb details screen.
 - Every page's top uses the `pt-safe` utility, and tab pages end with `pb-nav` to clear the floating bar (both in `src/index.css`).
+- An iPhone keyboard covers the page without resizing it. `useKeyboardSpace` (in `PhoneFrame`) shrinks the whole app to the space above it; style that state with the `keyboard:` variant. For bottom insets use `var(--safe-bottom)`, not `env(safe-area-inset-bottom)`, so they drop to 0 while typing.
 - Use `useDialog` (`src/components/Dialog.tsx`) for alerts and confirmations.
 - The app has never been run on a real iPhone; desktop Chrome passing says nothing about camera, recording or playback there.

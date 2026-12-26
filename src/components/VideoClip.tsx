@@ -25,7 +25,8 @@ export function VideoClip({
   music: Music;
   active: boolean;
   onActivate: () => void;
-  height?: number;
+  /** pixels, or any CSS length */
+  height?: number | string;
   /** start without the clip's own sound */
   quiet?: boolean;
   /** lets useActivePost find this clip and see how much of it is on screen */

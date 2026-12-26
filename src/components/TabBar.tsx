@@ -10,11 +10,11 @@ export function TabBar() {
   const { open, goTo } = useNav();
   return (
     // taps beside the pill go through to the page
-    <nav className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-[max(env(safe-area-inset-bottom),16px)]">
+    <nav className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-linear-to-t from-canvas to-transparent pt-8 keyboard:hidden pb-[max(var(--safe-bottom),16px)]">
       <div
         role="tablist"
         aria-label="Main"
-        className="pointer-events-auto flex rounded-full border border-white/10 bg-raised/75 px-2 py-1 shadow-xl shadow-black/50 backdrop-blur-xl"
+        className="pointer-events-auto flex rounded-full border border-white/10 bg-raised/90 px-2 py-1 shadow-xl shadow-black/50 backdrop-blur-xl"
       >
       <Slot id="feed" label="Feed tab" onClick={() => goTo('feed')}>
         <Icon name="feed" />

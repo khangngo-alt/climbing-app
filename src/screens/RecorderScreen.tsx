@@ -251,7 +251,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
       )}
 
       {review ? (
-        <div className="absolute inset-x-0 bottom-0 flex h-56 flex-col justify-end gap-2.5 bg-canvas px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+8px)]">
+        <div className="absolute inset-x-0 bottom-0 flex h-56 flex-col justify-end gap-2.5 bg-canvas px-4 pt-3 pb-[calc(var(--safe-bottom)+8px)]">
           <div className="flex flex-1 flex-col justify-center">
             {src && measured && length.seconds && trim ? (
               <TrimBar src={src} seconds={length.seconds} trim={trim} onChange={setTrim} />
@@ -278,7 +278,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
           </Button>
         </div>
       ) : (
-        <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-3 bg-linear-to-t from-black/80 to-transparent px-4 pt-8 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+        <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-3 bg-linear-to-t from-black/80 to-transparent px-4 pt-8 pb-[calc(var(--safe-bottom)+16px)]">
           {idle && (
             <div role="group" aria-label="Countdown" className="flex items-center justify-center gap-2">
               {DELAYS.map((d) => (

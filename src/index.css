@@ -65,10 +65,29 @@
 
 /* Bottom of every tab page: scrolls clear of the floating bar. */
 @utility pb-nav {
-  padding-bottom: calc(max(env(safe-area-inset-bottom), 16px) + 80px);
+  padding-bottom: calc(max(var(--safe-bottom), 16px) + 80px);
+}
+
+/* While the keyboard is open: `keyboard:hidden` and so on. Set by useKeyboardSpace. */
+@custom-variant keyboard (html[data-keyboard] &);
+
+/* Outside the layers, so it beats the frame's own height class. */
+html[data-keyboard] .app-frame {
+  position: fixed;
+  inset: var(--app-top) 0 auto;
+  height: var(--app-height);
 }
 
 @layer base {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* the keyboard covers the home indicator, and the app fits in the space above it */
+  html[data-keyboard] {
+    --safe-bottom: 0px;
+  }
+
   html,
   body,
   #root {

@@ -12,7 +12,7 @@ export function ClimbBadges({ post, onVideo = false }: { post: Post; onVideo?: b
   const styles = post.styles ?? [];
   const more = styles.length - MAX_STYLES;
   const outcome = outcomeOf(post);
-  const look = onVideo ? 'border-white/15 bg-black/55 backdrop-blur-md' : 'border-line bg-raised';
+  const look = onVideo ? 'border-white/15 bg-black/70 backdrop-blur-md' : 'border-line bg-raised';
   const badge = (key: string, content: ReactNode, extra = '') => (
     <span key={key} className={`flex h-7 items-center gap-1.5 rounded-full border px-2 text-[12px] font-bold ${look} ${extra}`}>
       {content}

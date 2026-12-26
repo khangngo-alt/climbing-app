@@ -344,7 +344,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         </div>
       </div>
 
-      <footer className="flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+      <footer className="flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-[calc(var(--safe-bottom)+12px)]">
         <div className="flex justify-center gap-2">
           <button type="button" onClick={pickAudience} className="flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold active:opacity-70">
             <Icon name={audience === 'me' ? 'me' : 'friends'} size={18} className="text-muted" />

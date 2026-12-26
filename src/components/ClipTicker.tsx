@@ -17,7 +17,7 @@ export function ClipTicker({
 }) {
   const song = music && (music.kind === 'song' ? `${music.title} – ${music.artist}` : `${LOOPS[music.id].title} – Topout`);
   const text = song ? `${gym} · ${song}` : gym;
-  const pill = 'flex h-8 min-w-0 items-center overflow-hidden rounded-full border border-white/15 bg-black/55 text-[13px] font-semibold text-white backdrop-blur-md';
+  const pill = 'flex h-8 min-w-0 items-center overflow-hidden rounded-full border border-white/15 bg-black/70 text-[13px] font-semibold text-white backdrop-blur-md';
 
   if (onUnblock) {
     return (
@@ -35,12 +35,14 @@ export function ClipTicker({
           <>
             <span className="sr-only">{text}</span>
             {/* two identical halves, so the scroll can repeat without a jump */}
-            <span aria-hidden="true" className="flex w-max animate-ticker motion-reduce:animate-none">
-              {[0, 1, 2, 3].map((i) => (
-                <span key={i} className="shrink-0 px-3.5 whitespace-nowrap">
-                  {text}
-                </span>
-              ))}
+            <span aria-hidden="true" className="min-w-0 flex-1 overflow-hidden mask-x-from-[calc(100%-22px)] mask-x-to-100%">
+              <span className="flex w-max animate-ticker motion-reduce:animate-none">
+                {[0, 1, 2, 3].map((i) => (
+                  <span key={i} className="shrink-0 px-3.5 whitespace-nowrap">
+                    {text}
+                  </span>
+                ))}
+              </span>
             </span>
           </>
         ) : (

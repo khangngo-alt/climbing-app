@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { moveBars, type BeatBar } from '../lib/logic';
 import { musicLevels } from '../lib/musicService';
 
 const BARS = 4;
@@ -16,13 +17,15 @@ export function BeatIcon({ playing }: { playing: boolean }) {
     if (!el || !playing || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const bars = [...el.children] as HTMLElement[];
     // written straight to the page: re-rendering React 60 times a second would be wasteful
+    let heights: BeatBar[] = [];
     const draw = () => {
       const levels = musicLevels();
       el.dataset.mode = levels ? 'live' : 'pulse';
+      heights = levels ? moveBars(heights, levels) : [];
       bars.forEach((bar, i) => {
-        bar.style.transform = levels ? `scaleY(${Math.max(0.15, levels[i])})` : '';
+        bar.style.transform = levels ? `scaleY(${Math.max(0.15, heights[i].height)})` : '';
       });
-      const beat = levels ? Math.max(levels[0], levels[1]) : 0.4;
+      const beat = levels ? (heights[0].height + heights[1].height) / 2 : 0.4;
       el.style.boxShadow = `0 0 ${Math.round(beat * 22)}px rgb(255 107 53 / ${beat})`;
       frame = requestAnimationFrame(draw);
     };
@@ -40,7 +43,7 @@ export function BeatIcon({ playing }: { playing: boolean }) {
       ref={icon}
       data-beat
       aria-hidden="true"
-      className={`group flex size-8 shrink-0 items-center justify-center gap-[2.5px] rounded-full border border-white/15 bg-black/55 backdrop-blur-md ${playing ? 'text-accent' : 'text-white/60'}`}
+      className={`group flex size-8 shrink-0 items-center justify-center gap-[2.5px] rounded-full border border-white/15 bg-black/70 backdrop-blur-md ${playing ? 'text-accent' : 'text-white/60'}`}
     >
       {Array.from({ length: BARS }, (_, i) => (
         <span
