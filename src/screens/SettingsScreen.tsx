@@ -8,9 +8,10 @@ import { Icon, type IconName } from '../components/Icon';
 import { OverlayScreen } from '../components/Screen';
 import { useToast } from '../components/Toast';
 import { DISCORD_URL, RULES, SUPPORT_EMAIL, SUPPORT_READY } from '../data/rules';
-import { climberName } from '../data/seed';
+import { useClimbers } from '../hooks/useClimbers';
 import { useNow } from '../hooks/useNow';
 import { useVideoSource } from '../hooks/useVideoSource';
+import { useAccount } from '../lib/account';
 import { climbName, plural, TRASH_DAYS, trashDaysLeft } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
@@ -25,7 +26,8 @@ const PAGES = {
 };
 
 export function SettingsScreen() {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const account = useAccount();
   const nav = useNav();
   const dialog = useDialog();
   const toast = useToast();
@@ -49,11 +51,29 @@ export function SettingsScreen() {
     if (DISCORD_URL) window.open(DISCORD_URL, '_blank', 'noreferrer');
     else toast('Our Discord is coming soon');
   };
+  const endSession = async () => {
+    const problem = await account.signOut();
+    if (problem) dialog({ title: problem.title, message: problem.message, choices: [{ label: 'OK' }] });
+  };
+  /** Signing out clears this device, so first send whatever only exists here. */
+  const leaveAccount = async () => {
+    toast('Signing out…');
+    const unsent = await cloud!.settle();
+    if (unsent === 0) return endSession();
+    dialog({
+      title: 'Some things haven’t been saved yet',
+      message: `${plural(unsent, 'change')} or clips are only on this device. Signing out now loses them.`,
+      choices: [{ label: 'Sign out anyway', kind: 'danger', onClick: () => void endSession() }, { label: 'Stay signed in' }],
+    });
+  };
   const signOut = () =>
     dialog({
       title: 'Are you sure you want to sign out?',
-      message: 'Your log, clips and posts stay on this phone.',
-      choices: [{ label: 'Sign out', kind: 'danger', onClick: () => dispatch({ type: 'signOut' }) }, { label: 'Cancel' }],
+      message: cloud ? 'Your climbs are saved in your account. Log in again to see them.' : 'Your log, clips and posts stay on this phone.',
+      choices: [
+        { label: 'Sign out', kind: 'danger', onClick: () => (cloud ? void leaveAccount() : dispatch({ type: 'signOut' })) },
+        { label: 'Cancel' },
+      ],
     });
 
   return (
@@ -134,44 +154,72 @@ function Notifications() {
 }
 
 function Privacy() {
-  const { dispatch } = useStore();
+  const { dispatch, cloud } = useStore();
+  const account = useAccount();
   const dialog = useDialog();
+  const toast = useToast();
+  const eraseAccount = async () => {
+    toast('Deleting your account…');
+    try {
+      await cloud!.deleteAccount();
+      account.forget();
+      dialog({ title: 'Your account is deleted', choices: [{ label: 'OK' }] });
+    } catch {
+      dialog({ title: 'Couldn’t finish deleting', message: 'Some of it may be gone already. Check your connection, then try again.', choices: [{ label: 'OK' }] });
+    }
+  };
   const erase = () =>
     dialog({
       title: 'Delete everything?',
-      message: "Your profile, sessions, clips, drafts and posts are erased from this device. This can't be undone.",
+      message: cloud
+        ? "Your account, log, clips, drafts, posts and comments are erased for good. This can't be undone."
+        : "Your profile, sessions, clips, drafts and posts are erased from this device. This can't be undone.",
       choices: [
-        { label: 'Delete everything', kind: 'danger', onClick: () => dispatch({ type: 'reset' }) },
+        { label: 'Delete everything', kind: 'danger', onClick: () => (cloud ? void eraseAccount() : dispatch({ type: 'reset' })) },
         { label: 'Cancel' },
       ],
     });
   return (
     <>
-      <Info title="What stays on this phone">
-        <p className="text-[15px]">Everything you add: your profile, email, phone number, log, clips, posts and comments. Topout has no server.</p>
-      </Info>
+      {cloud ? (
+        <>
+          <Info title="What only you can see">
+            <p className="text-[15px]">Your email, phone number, climbing log, drafts, saved songs, deleted posts and “Only me” posts. They’re stored in your account.</p>
+          </Info>
+          <Info title="What stays on this device">
+            <p className="text-[15px]">Clips you film in a session but don’t post. Only the attempts are saved to your account.</p>
+          </Info>
+        </>
+      ) : (
+        <Info title="What stays on this phone">
+          <p className="text-[15px]">Everything you add: your profile, email, phone number, log, clips, posts and comments. The demo doesn’t send them anywhere.</p>
+        </Info>
+      )}
       <Info title="What leaves it">
         <p className="text-[15px]">Apple gets what you type when you search for music.</p>
         <p className="text-[15px]">OpenStreetMap gets your location, rounded to about 1 km, when you ask for nearby gyms.</p>
       </Info>
       <Info title="Who sees a post">
-        <p className="text-[15px]">You choose Friends or Only me on each climb. Until there are accounts, nobody else can see either.</p>
+        <p className="text-[15px]">{cloud
+            ? 'You choose Everyone or Only me on each climb. Everyone means anybody with a Topout account, except people you’ve blocked.'
+            : 'You choose Friends or Only me on each climb. In the demo, nobody else can see either.'}</p>
       </Info>
       <Button kind="danger" onClick={erase}>
-        Delete all my data
+        {cloud ? 'Delete my account and data' : 'Delete all my data'}
       </Button>
     </>
   );
 }
 
 function Blocked() {
+  const { nameOf, find } = useClimbers();
   const { state, dispatch } = useStore();
   if (state.blockedIds.length === 0) return <Empty icon="block">You haven’t blocked anyone.</Empty>;
   return state.blockedIds.map((id) => (
     <div key={id} className="flex items-center gap-3">
-      <Avatar name={climberName(id)} />
-      <span className="min-w-0 flex-1 truncate text-[15px]">{climberName(id)}</span>
-      <Button aria-label={`Unblock ${climberName(id)}`} onClick={() => dispatch({ type: 'unblock', climberId: id })}>
+      <Avatar name={nameOf(id)} photo={find(id)?.photo} />
+      <span className="min-w-0 flex-1 truncate text-[15px]">{nameOf(id)}</span>
+      <Button aria-label={`Unblock ${nameOf(id)}`} onClick={() => dispatch({ type: 'unblock', climberId: id })}>
         Unblock
       </Button>
     </div>

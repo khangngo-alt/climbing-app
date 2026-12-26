@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { GYMS } from '../data/seed';
 import { findNearbyGyms, foundGyms, type GymProblem } from '../lib/gymService';
 import { distanceLabel, isObjectionable, typedGym } from '../lib/logic';
+import { useAccount } from '../lib/account';
 import { useStore } from '../lib/store';
 import type { Gym } from '../types';
 import { Button } from './Button';
@@ -34,7 +35,7 @@ export function GymPicker({ selected, onSelect }: { selected: string; onSelect: 
   const shown = showAll || wanted ? near : near.slice(0, SHORT);
   // ones you picked before, unless they're already in the list above
   const yours = matches(state.gyms.filter((g) => !shown.some((n) => n.id === g.id)));
-  const samples = matches(GYMS);
+  const samples = useAccount().mode === 'demo' ? matches(GYMS) : [];
   const known = [...near, ...yours, ...samples].some((g) => g.name.toLowerCase() === wanted);
 
   const search = async () => {

@@ -1,11 +1,15 @@
-// The shape of everything the app stores. When you add a backend later,
-// these types map almost one-to-one onto database tables.
+// The shape of everything the app stores. src/lib/cloudMap.ts turns these into
+// database rows and back for people with an account.
 
 export type DemoClipId = 'slab' | 'cave' | 'arete';
 export type LoopId = 'warm-up' | 'send-train' | 'slab-flow';
 
-/** A video is either one that ships with the app (demo) or a file saved on this phone. */
-export type VideoRef = ({ kind: 'demo'; id: DemoClipId } | { kind: 'saved'; name: string }) & {
+/** A video that ships with the app (demo), a file saved on this phone, or one uploaded to your account's storage. */
+export type VideoRef = (
+  | { kind: 'demo'; id: DemoClipId }
+  | { kind: 'saved'; name: string }
+  | { kind: 'cloud'; path: string; poster?: string } // paths in storage, not links
+) & {
   trim?: Trim;
   coverSec?: number; // the moment shown before the clip plays
 };
@@ -33,6 +37,7 @@ export type Music =
 
 export type ClimbStyle = 'Slab' | 'Overhang' | 'Cave' | 'Dyno' | 'Crimpy' | 'Slopers';
 
+/** 'friends' is anyone it's shared with: with an account, that's every climber on Topout. */
 export type Audience = 'friends' | 'me';
 
 export type Attempt = {
@@ -87,8 +92,8 @@ export type Profile = {
   username: string;
   bio: string;
   gymId: string;
-  photo?: string; // a small square picture, as a data URL
-  // only ever kept on this phone, and shown to nobody else
+  photo?: string; // a small square picture: a data URL, or a link once you have an account
+  // shown to nobody else
   email?: string;
   phone?: string;
 };
@@ -104,10 +109,11 @@ export type Climber = {
   weekSessions: number;
   weekClimbs: number;
   hardest: number;
+  photo?: string;
 };
 
 /** A group you're in. `memberIds` leaves you out. */
-export type Group = { id: string; name: string; gymId: string; code: string; memberIds: string[]; mine: boolean };
+export type Group = { id: string; name: string; gymId: string; code: string; memberIds: string[]; mine: boolean; isPublic?: boolean };
 
 /** A climb you started adding but haven't posted. */
 export type SavedDraft = {
@@ -143,5 +149,7 @@ export type AppState = {
   savedSongs: Song[];
   gyms: Gym[];
   trash: DeletedPost[];
-  signedOut: boolean; // everything stays on the phone; you just see the welcome screen
+  people: Climber[]; // real climbers this account has come across; empty in the demo
+  publicGroups: Group[]; // likewise
+  signedOut: boolean; // demo only: everything stays on the phone; you just see the welcome screen
 };

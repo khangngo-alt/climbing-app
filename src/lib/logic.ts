@@ -38,11 +38,18 @@ export const emptyState: AppState = {
   savedSongs: [],
   gyms: [],
   trash: [],
+  people: [],
+  publicGroups: [],
   signedOut: false,
 };
 
+/** A random UUID, which is what the database uses. Made by hand because crypto.randomUUID is missing on plain http. */
 export function makeId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 export function newAttempt(sent: boolean, video?: VideoRef): Attempt {
@@ -203,13 +210,24 @@ export function weeklyClimbs(sessions: Session[], now: number): number {
 
 export type Standing = { id: string; climbs: number; rank: number };
 
+/** Climbs you've shared since Monday: all that's known about other people, whose logs are private. */
+export function weeklyShared(posts: Post[], now: number): number {
+  const monday = weekStart(now);
+  return posts.filter((p) => p.authorId === ME && p.audience !== 'me' && p.createdAt >= monday).length;
+}
+
+/** "3 climbs shared this week", for people whose logs you can't see. */
+export function weekShared({ weekClimbs }: Pick<Climber, 'weekClimbs'>): string {
+  return weekClimbs === 0 ? 'Nothing shared this week' : `${plural(weekClimbs, 'climb')} shared this week`;
+}
+
 /** You, your friends and your groups, most climbs this week first. The top few, and always you. */
-export function leaderboard(state: AppState, climbers: Climber[], now: number, top = 5): Standing[] {
+export function leaderboard(state: AppState, climbers: Climber[], now: number, top = 5, mine = weeklyClimbs(state.sessions, now)): Standing[] {
   const ids = new Set([...state.friendIds, ...state.groups.flatMap((g) => g.memberIds)]);
   const others = climbers
     .filter((c) => ids.has(c.id) && !state.blockedIds.includes(c.id))
     .map((c) => ({ id: c.id, climbs: c.weekClimbs }));
-  return [{ id: ME, climbs: weeklyClimbs(state.sessions, now) }, ...others]
+  return [{ id: ME, climbs: mine }, ...others]
     .sort((a, b) => b.climbs - a.climbs)
     .map((row, i) => ({ ...row, rank: i + 1 }))
     .filter((row) => row.rank <= top || row.id === ME);
@@ -474,17 +492,41 @@ export function trashDaysLeft(deletedAt: number, now: number): number {
   return Math.max(0, Math.ceil(TRASH_DAYS - (now - deletedAt) / DAY));
 }
 
+/** Every place a clip can be used. New places in AppState go here, or their clips get deleted while in use. */
+function allVideos(state: AppState): VideoRef[] {
+  return [
+    ...state.sessions.flatMap((s) => s.problems.flatMap((p) => p.attempts.map((a) => a.video))),
+    ...state.posts.map((p) => p.video),
+    ...state.drafts.map((d) => d.video),
+    ...state.trash.map((t) => t.post.video),
+  ].filter((v) => v !== undefined);
+}
+
 /** Names of saved video files that something still points at. */
 export function referencedVideos(state: AppState): Set<string> {
-  const names = new Set<string>();
-  const add = (v?: VideoRef) => {
-    if (v?.kind === 'saved') names.add(v.name);
-  };
-  state.sessions.forEach((s) => s.problems.forEach((p) => p.attempts.forEach((a) => add(a.video))));
-  state.posts.forEach((p) => add(p.video));
-  state.drafts.forEach((d) => add(d.video));
-  state.trash.forEach((t) => add(t.post.video));
-  return names;
+  return new Set(allVideos(state).flatMap((v) => (v.kind === 'saved' ? [v.name] : [])));
+}
+
+/** Paths of uploaded files, clips and their pictures, that something still points at. */
+export function referencedFiles(state: AppState): Set<string> {
+  return new Set(allVideos(state).flatMap((v) => (v.kind === 'cloud' ? [v.path, ...(v.poster ? [v.poster] : [])] : [])));
+}
+
+/** Clips of yours that belong in the cloud but are only on this phone so far. Ones that are just in the log stay here. */
+export function clipsToUpload(state: AppState): VideoRef[] {
+  const found = new Map<string, VideoRef>();
+  const mine = state.posts.filter((p) => p.authorId === ME);
+  for (const { video } of [...mine, ...state.drafts, ...state.trash.map((t) => t.post)]) {
+    if (video?.kind === 'saved' && !found.has(video.name)) found.set(video.name, video);
+  }
+  return [...found.values()];
+}
+
+/** Swap a clip on this phone for its uploaded copy, keeping its trim and cover. */
+function uploaded(video: VideoRef | undefined, name: string, path: string, poster?: string): VideoRef | undefined {
+  if (video?.kind !== 'saved' || video.name !== name) return video;
+  const { kind: _, name: __, ...cut } = video;
+  return { ...cut, kind: 'cloud', path, ...(poster && { poster }) };
 }
 
 // ------------------------------------------------------------------ state changes
@@ -494,8 +536,16 @@ export type PostChanges = Pick<
   'grade' | 'color' | 'sent' | 'attempts' | 'styles' | 'video' | 'caption' | 'music' | 'taggedIds' | 'audience'
 >;
 
+/** What the server knows about you, in the app's own shape. */
+export type CloudData = Omit<AppState, 'version' | 'signedOut'>;
+
 export type Action =
   | { type: 'load'; state: AppState }
+  /** the server's version of everything; only sent when nothing of ours is still on its way there */
+  | { type: 'sync'; data: CloudData }
+  /** people found by searching, so their names are known */
+  | { type: 'meet'; people: Climber[]; gyms: Gym[] }
+  | { type: 'clipUploaded'; name: string; path: string; poster?: string }
   | { type: 'onboard'; profile: Profile; seedPosts: Post[]; friendIds: string[] }
   | { type: 'setProfile'; profile: Profile }
   | { type: 'startSession'; id: string; gymId: string; at: number }
@@ -589,6 +639,44 @@ export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'load':
       return action.state;
+    case 'sync': {
+      // the server doesn't know about clips still waiting to upload, so carry those over
+      const waiting = new Map(
+        [...state.posts, ...state.drafts, ...state.trash.map((t) => t.post)].map((x) => [x.id, x.video] as const),
+      );
+      const keepClip = <T extends { id: string; video?: VideoRef }>(item: T): T => {
+        const video = waiting.get(item.id);
+        return !item.video && video?.kind === 'saved' ? { ...item, video } : item;
+      };
+      const { data } = action;
+      return {
+        ...state,
+        ...data,
+        posts: data.posts.map(keepClip),
+        drafts: data.drafts.map(keepClip),
+        trash: data.trash.map((t) => ({ ...t, post: keepClip(t.post) })),
+      };
+    }
+    case 'meet': {
+      const known = new Set(state.people.map((c) => c.id));
+      const fresh = action.people.filter((c) => !known.has(c.id));
+      if (fresh.length === 0) return state;
+      const gyms = action.gyms.filter((g) => !state.gyms.some((x) => x.id === g.id));
+      return { ...state, people: [...state.people, ...fresh], gyms: [...state.gyms, ...gyms] };
+    }
+    case 'clipUploaded': {
+      const swap = <T extends { video?: VideoRef }>(item: T): T => {
+        const video = uploaded(item.video, action.name, action.path, action.poster);
+        return video === item.video ? item : { ...item, video };
+      };
+      return {
+        ...state,
+        posts: state.posts.map(swap),
+        drafts: state.drafts.map(swap),
+        trash: state.trash.map((t) => ({ ...t, post: swap(t.post) })),
+        sessions: state.sessions.map((s) => ({ ...s, problems: s.problems.map((p) => ({ ...p, attempts: p.attempts.map(swap) })) })),
+      };
+    }
     case 'onboard':
       return {
         ...state,

@@ -194,7 +194,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
       };
       dialog({
         title: 'Nice send!',
-        message: 'Share it with your friends?',
+        message: 'Share it on Topout?',
         choices: [
           { label: 'Share it', kind: 'primary', onClick: () => nav.open({ kind: 'details', draft }) },
           { label: 'Keep it private' },

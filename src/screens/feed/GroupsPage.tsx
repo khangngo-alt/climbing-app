@@ -4,10 +4,10 @@ import type { ReactNode } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { Card } from '../../components/Card';
 import { Icon } from '../../components/Icon';
-import { CLIMBERS, climberName } from '../../data/seed';
+import { useClimbers } from '../../hooks/useClimbers';
 import { useGymName } from '../../hooks/useGymName';
 import { useNow } from '../../hooks/useNow';
-import { leaderboard, ME, plural } from '../../lib/logic';
+import { leaderboard, ME, plural, weeklyShared } from '../../lib/logic';
 import { useNav, type SheetName } from '../../lib/nav';
 import { useStore } from '../../lib/store';
 import { GroupRow } from './GroupSheets';
@@ -19,7 +19,8 @@ export function GroupsPage() {
   const { state } = useStore();
   const nav = useNav();
   const openSheet = (name: SheetName) => nav.open({ kind: 'sheet', name });
-  const climbers = CLIMBERS.filter((c) => !state.blockedIds.includes(c.id));
+  const { climbers: everyone } = useClimbers();
+  const climbers = everyone.filter((c) => !state.blockedIds.includes(c.id));
   const [first, second, ...rest] = climbers.map((c) => firstName(c.name));
   const social = !first
     ? 'Invite your friends to Topout'
@@ -34,10 +35,11 @@ export function GroupsPage() {
       <Leaderboard />
       <div className="grid grid-cols-2 gap-3">
         <Tile onClick={() => openSheet('friends')}>
+          {climbers.length === 0 && <TileIcon name="me" />}
           <span className="flex">
             {climbers.slice(0, 3).map((c) => (
               <span key={c.id} className="-mr-2.5 rounded-full ring-3 ring-card">
-                <Avatar name={c.name} />
+                <Avatar name={c.name} photo={c.photo} />
               </span>
             ))}
           </span>
@@ -46,7 +48,7 @@ export function GroupsPage() {
         <Tile onClick={() => openSheet('people')}>
           <TileIcon name="me" />
           <span className="text-[15px] leading-snug font-bold">Meet New People</span>
-          <span className="text-[13px] text-muted">Climbers and groups at {gymName(state.profile!.gymId)}</span>
+          <span className="text-[13px] text-muted">{state.profile!.gymId ? `Climbers and groups at ${gymName(state.profile!.gymId)}` : 'Climbers and groups at your gym'}</span>
         </Tile>
 
         <div className="flex flex-col rounded-2xl bg-card">
@@ -86,9 +88,11 @@ export function GroupsPage() {
 }
 
 function Leaderboard() {
-  const { state } = useStore();
+  const { state, cloud } = useStore();
+  const { climbers, find, nameOf: climberName } = useClimbers();
   const now = useNow();
-  const rows = leaderboard(state, CLIMBERS, now);
+  // everyone has to be counted the same way, and all you can see of others is what they shared
+  const rows = leaderboard(state, climbers, now, 5, cloud ? weeklyShared(state.posts, now) : undefined);
   const most = Math.max(1, ...rows.map((r) => r.climbs));
 
   return (
@@ -101,7 +105,7 @@ function Leaderboard() {
           return (
             <li key={row.id} aria-label={`${row.rank}. ${mine ? 'You' : name}: ${plural(row.climbs, 'climb')}`} className="flex items-center gap-2.5">
               <span className={`w-5 text-center text-[15px] font-extrabold tabular-nums ${row.rank === 1 ? 'text-accent' : 'text-muted'}`}>{row.rank}</span>
-              <Avatar name={name} photo={mine ? state.profile!.photo : undefined} size={32} />
+              <Avatar name={name} photo={mine ? state.profile!.photo : find(row.id)?.photo} size={32} />
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2 text-[15px]">
                   <span className={`truncate ${mine ? 'font-bold' : ''}`}>{mine ? 'You' : name}</span>
@@ -119,7 +123,7 @@ function Leaderboard() {
         })}
       </ol>
       <p className="text-[13px] text-muted">
-        {rows.length === 1 ? 'Add friends to compare your week.' : 'Resets on Monday. Your count is real; other climbers are sample data.'}
+        {rows.length === 1 ? 'Add friends to compare your week.' : cloud ? 'Counts climbs people have shared. Resets on Monday.' : 'Resets on Monday. Your count is real; other climbers are sample data.'}
       </p>
     </Card>
   );

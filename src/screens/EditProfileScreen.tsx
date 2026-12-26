@@ -15,7 +15,7 @@ import { useStore } from '../lib/store';
 const BIO_LENGTH = 150;
 
 export function EditProfileScreen() {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
   const nav = useNav();
   const dialog = useDialog();
   const picker = useRef<HTMLInputElement>(null);
@@ -26,6 +26,7 @@ export function EditProfileScreen() {
   const [bio, setBio] = useState(profile.bio);
   const [email, setEmail] = useState(profile.email ?? '');
   const [phone, setPhone] = useState(profile.phone ?? '');
+  const [saving, setSaving] = useState(false);
 
   const next = {
     ...profile,
@@ -38,14 +39,23 @@ export function EditProfileScreen() {
   };
   const wrongEmail = emailProblem(email.trim());
   const wrongPhone = phoneProblem(phone.trim());
-  const ready = next.name && !usernameProblem(username, TAKEN_USERNAMES) && !wrongEmail && !wrongPhone;
+  const ready = next.name && !saving && !usernameProblem(username, cloud ? [] : TAKEN_USERNAMES) && !wrongEmail && !wrongPhone;
   const changed = (Object.keys(next) as (keyof typeof next)[]).some((key) => next[key] !== profile[key]);
 
-  const save = () => {
+  const save = async () => {
     if (isObjectionable(next.name) || isObjectionable(next.bio)) {
       return dialog({ title: 'Check your wording', message: "That doesn't fit the community rules.", choices: [{ label: 'Edit' }] });
     }
-    dispatch({ type: 'setProfile', profile: next });
+    if (cloud) {
+      setSaving(true);
+      const { profile: saved, problem } = await cloud.saveProfile(next);
+      setSaving(false);
+      if (problem) dialog({ title: saved ? 'Saved, except the picture' : 'Couldn’t save your profile', message: problem, choices: [{ label: 'OK' }] });
+      if (!saved) return;
+      dispatch({ type: 'setProfile', profile: saved });
+    } else {
+      dispatch({ type: 'setProfile', profile: next });
+    }
     nav.close();
   };
 
@@ -85,8 +95,8 @@ export function EditProfileScreen() {
       title="Edit Profile"
       onClose={close}
       action={
-        <Button kind="ghost" className="px-2 text-accent!" disabled={!ready} onClick={save}>
-          Save
+        <Button kind="ghost" className="px-2 text-accent!" disabled={!ready} onClick={() => void save()}>
+          {saving ? 'Saving…' : 'Save'}
         </Button>
       }
     >
@@ -123,7 +133,9 @@ export function EditProfileScreen() {
       <Field title="Phone Number" problem={wrongPhone}>
         <TextInput label="Phone Number" type="tel" inputMode="tel" value={phone} onChange={setPhone} maxLength={24} placeholder="Optional" autoComplete="tel" />
       </Field>
-      <p className="text-[13px] text-muted">Your email and phone number stay on this phone and aren’t shown to anyone.</p>
+      <p className="text-[13px] text-muted">{cloud
+          ? 'Your email and phone number are saved with your account and aren’t shown to other climbers. Changing this email doesn’t change the one you log in with.'
+          : 'Your email and phone number stay on this phone and aren’t shown to anyone.'}</p>
     </OverlayScreen>
   );
 }

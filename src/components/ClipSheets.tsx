@@ -1,7 +1,7 @@
 // Panels opened from the edit screen: trim the clip, choose its cover, tag people.
 import { useRef, useState } from 'react';
 
-import { CLIMBERS } from '../data/seed';
+import { useClimbers } from '../hooks/useClimbers';
 import { clock } from '../lib/logic';
 import { useStore } from '../lib/store';
 import type { Trim } from '../types';
@@ -74,8 +74,9 @@ export function CoverSheet({ src, range, coverSec, onDone, onClose }: { src: str
 
 export function TagSheet({ tagged, onChange, onClose }: { tagged: string[]; onChange: (ids: string[]) => void; onClose: () => void }) {
   const { state } = useStore();
+  const { climbers } = useClimbers();
   // friends, plus anyone already tagged who no longer is one
-  const people = CLIMBERS.filter((c) => (state.friendIds.includes(c.id) || tagged.includes(c.id)) && !state.blockedIds.includes(c.id));
+  const people = climbers.filter((c) => (state.friendIds.includes(c.id) || tagged.includes(c.id)) && !state.blockedIds.includes(c.id));
   return (
     <Sheet
       title="Tag people"
@@ -90,7 +91,7 @@ export function TagSheet({ tagged, onChange, onClose }: { tagged: string[]; onCh
       {people.map((c) => {
         const on = tagged.includes(c.id);
         return (
-          <ClimberRow key={c.id} name={c.name} detail={`@${c.username}`}>
+          <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={`@${c.username}`}>
             <Button
               kind={on ? 'secondary' : 'primary'}
               aria-label={`${on ? 'Untag' : 'Tag'} ${c.name}`}

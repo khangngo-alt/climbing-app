@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 
-import { climberName } from '../data/seed';
+import { useClimbers } from '../hooks/useClimbers';
 import { useNow } from '../hooks/useNow';
 import { isObjectionable, makeId, ME, timeAgo } from '../lib/logic';
 import { useNav } from '../lib/nav';
@@ -16,7 +16,8 @@ const EMOJI = ['❤️', '🙌', '🔥', '👏', '😢', '😍', '😮', '😂']
 
 /** A drawer over the feed with everyone's comments on a post. */
 export function CommentsSheet({ postId }: { postId: string }) {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const { find, nameOf: climberName } = useClimbers();
   const nav = useNav();
   const dialog = useDialog();
   const [draft, setDraft] = useState('');
@@ -105,7 +106,7 @@ export function CommentsSheet({ postId }: { postId: string }) {
               });
             return (
               <li key={c.id} className="flex items-start gap-3">
-                <Avatar name={name} photo={mine ? state.profile?.photo : undefined} />
+                <Avatar name={name} photo={mine ? state.profile?.photo : find(c.authorId)?.photo} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] text-muted">
                     <span className="font-bold text-chalk">{name}</span> · {timeAgo(c.at, now)}
@@ -113,16 +114,19 @@ export function CommentsSheet({ postId }: { postId: string }) {
                   <p className="text-[15px] leading-snug break-words">{c.text}</p>
                 </div>
                 <IconButton icon="more" label={`Options for comment by ${name}`} onClick={openMenu} className="-mr-2 text-muted" />
-                <button
-                  type="button"
-                  aria-label={`Like comment by ${name}`}
-                  aria-pressed={liked}
-                  onClick={() => dispatch({ type: 'toggleCommentLike', postId, commentId: c.id })}
-                  className={`flex size-11 shrink-0 flex-col items-center justify-center active:opacity-60 ${liked ? 'text-danger' : 'text-muted'}`}
-                >
-                  <Icon name="like" size={18} filled={liked} />
-                  {likes.length > 0 && <span className="text-[12px] tabular-nums">{likes.length}</span>}
-                </button>
+                {/* accounts have no table for these, so nobody else would see them */}
+                {!cloud && (
+                  <button
+                    type="button"
+                    aria-label={`Like comment by ${name}`}
+                    aria-pressed={liked}
+                    onClick={() => dispatch({ type: 'toggleCommentLike', postId, commentId: c.id })}
+                    className={`flex size-11 shrink-0 flex-col items-center justify-center active:opacity-60 ${liked ? 'text-danger' : 'text-muted'}`}
+                  >
+                    <Icon name="like" size={18} filled={liked} />
+                    {likes.length > 0 && <span className="text-[12px] tabular-nums">{likes.length}</span>}
+                  </button>
+                )}
               </li>
             );
           })}

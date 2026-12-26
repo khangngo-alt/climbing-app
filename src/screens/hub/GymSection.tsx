@@ -3,18 +3,19 @@ import { Card } from '../../components/Card';
 import { ClimberRow } from '../../components/ClimberRow';
 import { useDialog } from '../../components/Dialog';
 import { HomeGym } from '../../components/HomeGym';
-import { CLIMBERS } from '../../data/seed';
+import { useClimbers } from '../../hooks/useClimbers';
 import { useNow } from '../../hooks/useNow';
-import { computeStats, gradeLabel, plural, weekStart } from '../../lib/logic';
+import { computeStats, gradeLabel, plural, weekShared, weekStart } from '../../lib/logic';
 import { useStore } from '../../lib/store';
 
 export function GymSection() {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const { climbers } = useClimbers();
   const dialog = useDialog();
   const profile = state.profile!;
   const now = useNow();
   const thisWeek = computeStats(state.sessions.filter((s) => s.gymId === profile.gymId && s.startedAt >= weekStart(now)));
-  const others = CLIMBERS.filter((c) => c.gymId === profile.gymId && !state.blockedIds.includes(c.id));
+  const others = climbers.filter((c) => c.gymId === profile.gymId && profile.gymId !== '' && !state.blockedIds.includes(c.id));
 
   return (
     <>
@@ -31,7 +32,8 @@ export function GymSection() {
           <ClimberRow
             key={c.id}
             name={c.name}
-            detail={`${plural(c.weekSessions, 'session')} · hardest ${gradeLabel(c.hardest)}`}
+            photo={c.photo}
+            detail={cloud ? weekShared(c) : `${plural(c.weekSessions, 'session')} · hardest ${gradeLabel(c.hardest)}`}
           >
             <IconButton
               icon="more"
@@ -51,7 +53,13 @@ export function GymSection() {
         ))}
       </Card>
       <p className="text-[13px] text-muted">
-        {others.length > 0 ? 'Other climbers here are sample data until the app has accounts.' : 'You’re the first one here. Other people will show up once the app has accounts.'}
+        {cloud
+          ? others.length > 0
+            ? 'Climbers who picked this home gym. You see what they’ve shared, not their logs.'
+            : 'You’re the first one here. Other people show up when they pick this home gym.'
+          : others.length > 0
+            ? 'Other climbers here are sample data for the demo.'
+            : 'You’re the first one here. Sample climbers are only at the sample gyms.'}
       </p>
     </>
   );

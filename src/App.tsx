@@ -7,8 +7,11 @@ import { PhoneFrame } from './components/PhoneFrame';
 import { TabBar } from './components/TabBar';
 import { ToastProvider } from './components/Toast';
 import { NavProvider, useNav, type SheetName } from './lib/nav';
+import { AccountProvider, useAccount } from './lib/account';
 import { StoreProvider, useStore } from './lib/store';
+import { AuthScreen } from './screens/AuthScreen';
 import { ClimbScreen } from './screens/ClimbScreen';
+import { CloudGate, Splash } from './screens/CloudGate';
 import { DetailsScreen } from './screens/DetailsScreen';
 import { EditProfileScreen } from './screens/EditProfileScreen';
 import { FriendsSheet, PeopleSheet } from './screens/feed/FriendSheets';
@@ -57,7 +60,32 @@ function Main() {
   );
 }
 
+/** Which data to open: an account's, the demo's, or none yet. */
 function Root() {
+  const { mode, uid } = useAccount();
+  if (mode === 'loading') return <Splash />;
+  if (mode === 'out') {
+    return (
+      <StoreProvider key="out" keep={false}>
+        <AuthScreen />
+      </StoreProvider>
+    );
+  }
+  // the key starts over with the other person's data when the account changes
+  return uid ? (
+    <StoreProvider key={uid} uid={uid}>
+      <CloudGate>
+        <Opened />
+      </CloudGate>
+    </StoreProvider>
+  ) : (
+    <StoreProvider key="demo">
+      <Opened />
+    </StoreProvider>
+  );
+}
+
+function Opened() {
   const { state } = useStore();
   if (!state.profile) return <Onboarding />;
   if (state.signedOut) return <WelcomeBack profile={state.profile} />;
@@ -72,13 +100,13 @@ function Root() {
 export function App() {
   return (
     <PhoneFrame>
-      <StoreProvider>
-        <DialogProvider>
-          <ToastProvider>
+      <DialogProvider>
+        <ToastProvider>
+          <AccountProvider>
             <Root />
-          </ToastProvider>
-        </DialogProvider>
-      </StoreProvider>
+          </AccountProvider>
+        </ToastProvider>
+      </DialogProvider>
     </PhoneFrame>
   );
 }

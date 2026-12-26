@@ -40,7 +40,7 @@ export function VideoClip({
   return (
     <div data-clip={watchId} className="relative shrink-0 overflow-hidden rounded-xl bg-black" style={{ height }}>
       {src === null ? (
-        <p className="flex size-full items-center justify-center text-muted">This clip is no longer on this device.</p>
+        <p className="flex size-full items-center justify-center text-muted">{video.kind === 'cloud' ? 'This clip couldn’t be loaded.' : 'This clip is no longer on this device.'}</p>
       ) : active && src !== undefined ? (
         <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} gym={gym} />
       ) : (

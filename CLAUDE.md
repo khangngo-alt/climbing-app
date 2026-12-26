@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Topout is a bouldering log with filmed attempts, captions, music and a gym feed. Vite + React 19 + TypeScript + Tailwind 4, client-only (no server or accounts), intended to be wrapped as an iPhone app with Capacitor.
+Topout is a bouldering log with filmed attempts, captions, music and a gym feed. Vite + React 19 + TypeScript + Tailwind 4, with Supabase for accounts, data and clips, and a demo that needs no account. Intended to be wrapped as an iPhone app with Capacitor.
 
 ## Commands
 
@@ -19,27 +19,33 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
     .venv/bin/python scripts/screens.py                 # screenshots of the main screens at two phone sizes
     URL=http://localhost:5173/ .venv/bin/python scripts/e2e.py   # against a running dev server
 
-There is no linter. `/verify` runs every check, and a Stop hook in `.claude/settings.json` runs the type check and unit tests whenever Claude finishes. The e2e script tests `dist/`, so rebuild first. It runs nine independent flows at once (`.venv/bin/python scripts/e2e.py music` runs one), fakes Apple's songs and the gym map, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
+There is no linter. `/verify` runs every check, and a Stop hook in `.claude/settings.json` runs the type check and unit tests whenever Claude finishes. The e2e script tests `dist/`, so rebuild first. It runs twelve independent flows at once (`.venv/bin/python scripts/e2e.py music` runs one): nine in the demo, and `cloud`, `account` and `offline` with accounts. It fakes Apple's songs, the gym map and Supabase (`scripts/fake_supabase.py`, which must answer any new kind of request the app makes), writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
 
 `npm run ios` (build, `cap sync`, open Xcode) only works after the one-time Capacitor setup in README.md; the Capacitor packages and `ios/` folder are not in the repo.
 
 ## Architecture
 
-**State.** All persistent data is one `AppState` (`src/types.ts`), changed only by dispatching an `Action` to the pure `reducer` in `src/lib/logic.ts`. `StoreProvider` (`src/lib/store.tsx`) writes the whole state to localStorage on every change. `parseState` discards saved data whose `version` isn't 1 or that lacks the expected arrays, so changing the state's shape needs handling there or users lose their log. Fields added later are filled in by `upgrade` in the same file. Problem and attempt actions only affect the active session.
+**Two modes.** `useAccount()` (`src/lib/account.tsx`) says who's here: `out` (shows `AuthScreen`), `demo` (sample people, everything on the device), or `in` (real people only). Without `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env.local` there's only the demo. In components, `useStore().cloud` is null in the demo; use it to pick wording and behavior, and keep both honest. Get other people from `useClimbers`, never from `seed.ts` directly. Each account has its own saved copy and its own `StoreProvider` (keyed by uid).
+
+**Cloud sync.** `dispatch` runs the reducer, then `opsFor(before, after)` in `src/lib/cloudMap.ts` compares the two states and lists the database writes. So new actions need no sync code, but a new *kind* of data needs a place in `opsFor`, `cloudData` and `fetchAccount`. `src/lib/cloudSync.ts` (the only file that touches tables) sends writes in order from a queue in localStorage and applies the server's data only when that queue is empty. Every write must be safe to repeat. In the app you're always `ME`; `cloudMap.ts` is the only place that swaps in the real id, and `friends` for the database's `everyone`. `cloudMap.ts` is pure like `logic.ts`. Saving the profile is the exception: `EditProfileScreen` waits for the answer, because a username can be taken.
+
+**Database.** `supabase/schema.sql` is the whole schema, run by hand in Supabase's SQL Editor; it must stay safe to run again. `create table if not exists` won't add a column to a table that's already there, so add an `alter table ... add column if not exists` as well. Row Level Security is the only protection, since the app's key is public. `tests/schema.test.ts` runs that file in PGlite, tries to read other people's data, and feeds it the app's own writes. `profiles.email` and `phone` are blocked by column grants, so `select('*')` on `profiles` fails; your own come from `my_profile()`. `video_url` holds a storage path in the owner's folder, not a link.
+
+**State.** All persistent data is one `AppState` (`src/types.ts`), changed only by dispatching an `Action` to the pure `reducer` in `src/lib/logic.ts` (moving demo climbs into an account is the one exception). `StoreProvider` (`src/lib/store.tsx`) writes the whole state to localStorage on every change. `parseState` discards saved data whose `version` isn't 1 or that lacks the expected arrays, so changing the state's shape needs handling there or users lose their log. Fields added later are filled in by `upgrade` in the same file. Problem and attempt actions only affect the active session.
 
 **`logic.ts` must stay pure, with type-only imports.** The tests load it directly in Node with type stripping, so a runtime import of React, browser APIs or an extensionless local module breaks `npm test`. Tests import with explicit `.ts` extensions.
 
-**Video.** State holds only a `VideoRef`: a bundled demo clip or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `referencedVideos`, or its clip can be deleted while still in use.
+**Video.** State holds only a `VideoRef`: a bundled demo clip, a `cloud` file in Supabase Storage, or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `allVideos` in `logic.ts`, or its clip can be deleted while still in use. With an account, the store uploads clips used by posts and drafts after the post itself is saved, then `clipUploaded` swaps the ref everywhere. Clips that are only in the log are never uploaded.
 
 **Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, watch, settings, editProfile, or a bottom `sheet`/`group`/`comments`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
-**Social features are local.** There is no server: friends, groups and invite codes live in `AppState`, and other climbers and public groups are samples in `src/data/seed.ts`. Friends shows posts from `friendIds` plus the user's own. The leaderboard mixes the user's real count with sample ones. Username uniqueness is checked against sample climbers only. UI copy says so; keep it honest. Notifications, messages and the Share button on posts are placeholders. Likes are stored as `Post.bumps` (they began as fist bumps).
+**Social features.** In the demo, other climbers and public groups are samples in `src/data/seed.ts`, and the feed shows `friendIds` plus the user's own. With an account, the first feed tab is For You: the 50 newest shared posts from everyone. The leaderboard counts shared posts there, because logs are private. Notifications, messages and the Share button on posts are placeholders. Likes are stored as `Post.bumps` (they began as fist bumps). Comment likes exist only in the demo.
 
 **Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
 
-**Deleting and signing out.** `deletePost` moves the user's post to `state.trash`, which `referencedVideos` counts, so its clip survives until `deleteForever` or `emptyOldTrash` (30 days, checked when the app opens). `signOut` only sets `signedOut`; nothing is erased, and `WelcomeBack` shows instead of the app. The support address and Discord link in `src/data/rules.ts` are unset, so the app says "coming soon".
+**Deleting and signing out.** `deletePost` moves the user's post to `state.trash`, which `referencedVideos` counts, so its clip survives until `deleteForever` or `emptyOldTrash` (30 days, checked when the app opens). In the demo, `signOut` only sets `signedOut`; nothing is erased, and `WelcomeBack` shows instead of the app. With an account, signing out goes through `useAccount().signOut` and clears that account's copy from the device. The support address and Discord link in `src/data/rules.ts` are unset, so the app says "coming soon".
 
-**Profile.** `photo` is a 256px JPEG data URL in state, not a file. `upgrade` must keep profile fields it doesn't know about.
+**Profile.** `photo` is a 256px JPEG data URL in the demo, and a link to the public `avatars` bucket with an account. `upgrade` must keep profile fields it doesn't know about.
 
 **Drafts.** `state.drafts` holds unposted climbs, and `referencedVideos` counts their clips. Posting a draft passes `draftId` to `postClimb`/`addPost`, so the draft goes in the same step the post appears; doing it in two steps could delete the clip.
 
@@ -55,7 +61,7 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 
 **Feed autoplay.** `useActivePost` sets `activeClip` to the clip most on screen. Clips in the feed start muted; attached music replaces their sound.
 
-**Sample social data.** Sample gyms and other climbers are hardcoded in `src/data/seed.ts`; seed posts are copied into state at onboarding. The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
+**Sample social data.** Demo only: seed posts are copied into state at onboarding. The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
 
 ## Conventions
 

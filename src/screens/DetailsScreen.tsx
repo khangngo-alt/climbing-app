@@ -13,12 +13,13 @@ import { Sheet } from '../components/Sheet';
 import { SongPicker, type PickedSong } from '../components/SongPicker';
 import { HOLD_COLORS } from '../data/holds';
 import { LOOPS } from '../data/media';
-import { climberName } from '../data/seed';
 import { STYLES } from '../data/styles';
 import { useBlobUrl } from '../hooks/useBlobUrl';
+import { useClimbers } from '../hooks/useClimbers';
 import { useClipLength } from '../hooks/useClipLength';
 import { useGymName } from '../hooks/useGymName';
 import { useVideoSource } from '../hooks/useVideoSource';
+import { latestClip } from '../lib/cloudClips';
 import { clampTrim, gradeLabel, isObjectionable, makeId, MAX_CLIP_SEC, ME, outcomeOf, plural, setOutcome, type Outcome } from '../lib/logic';
 import { useNav, type Draft, type DraftClip } from '../lib/nav';
 import { useStore } from '../lib/store';
@@ -36,7 +37,8 @@ function reopenSong({ music, songLengthSec }: Draft): PickedSong | null {
 }
 
 export function DetailsScreen({ draft }: { draft: Draft }) {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const { nameOf: climberName } = useClimbers();
   const nav = useNav();
   const dialog = useDialog();
   const picker = useRef<HTMLInputElement>(null);
@@ -70,8 +72,14 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   // a long clip added on this screen starts out as its first 30 seconds
   const trim = chosenTrim ?? (length && length > MAX_CLIP_SEC + 0.1 ? clampTrim({ startSec: 0, endSec: MAX_CLIP_SEC }, length) : undefined);
   const extras = { ...(trim && { trim }), ...(coverSec !== undefined && { coverSec }) };
-  const shown: VideoRef | undefined =
-    clip && { ...(clip.kind === 'ref' ? clip.video : { kind: 'saved' as const, name: '' }), trim: undefined, coverSec: undefined, ...extras };
+  /** The clip we already have, with this screen's trim and cover. */
+  const recut = (video: VideoRef): VideoRef => {
+    const { trim: oldTrim, coverSec: oldCover, ...file } = latestClip(video);
+    // an uploaded clip's picture was made for its old cover
+    const newCover = (coverSec ?? trim?.startSec) !== (oldCover ?? oldTrim?.startSec);
+    return { ...file, ...(file.kind === 'cloud' && newCover && { poster: undefined }), ...extras } as VideoRef;
+  };
+  const shown: VideoRef | undefined = clip && (clip.kind === 'ref' ? recut(clip.video) : { kind: 'saved', name: '', ...extras });
   // a new file's length decides its trim, so wait for it
   const busy = saving || (clip?.kind === 'file' && length === undefined);
 
@@ -137,8 +145,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
     setSaving(true);
     try {
       if (clip?.kind === 'file') use({ kind: 'saved', name: await saveVideo(clip.blob), ...extras });
-      else if (clip?.video.kind === 'saved') use({ kind: 'saved', name: clip.video.name, ...extras });
-      else use(clip && { kind: 'demo', id: clip.video.id, ...extras });
+      else use(clip && recut(clip.video));
     } catch {
       setSaving(false);
       dialog({ title: "Couldn't save the clip", message: 'Check that your phone has free space, then try again.', choices: [{ label: 'OK' }] });
@@ -185,11 +192,14 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
     });
   };
 
+  // with an account, sharing means everyone on Topout; in the demo it's the sample friends
+  const shared = cloud ? 'Everyone' : `Friends · ${plural(friendCount, 'person', 'people')}`;
+
   const pickAudience = () =>
     dialog({
       title: 'Who can see this?',
       choices: [
-        { label: `Friends · ${plural(friendCount, 'person', 'people')}`, kind: audience === 'friends' ? 'primary' : 'secondary', onClick: () => setAudience('friends') },
+        { label: shared, kind: audience === 'friends' ? 'primary' : 'secondary', onClick: () => setAudience('friends') },
         { label: 'Only me', kind: audience === 'me' ? 'primary' : 'secondary', onClick: () => setAudience('me') },
       ],
     });
@@ -224,7 +234,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
                 <>
                   <ClipThumb video={shown} src={src} whole />
                   {src === null && clip?.kind === 'ref' && (
-                    <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-[13px] text-muted">This clip is no longer on this device.</p>
+                    <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-[13px] text-muted">{clip.video.kind === 'cloud' ? 'This clip couldn’t be loaded.' : 'This clip is no longer on this device.'}</p>
                   )}
                   {src && (
                     <button type="button" aria-label="Play clip" onClick={() => setPlaying(true)} className="absolute inset-0 flex items-center justify-center">
@@ -348,7 +358,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         <div className="flex justify-center gap-2">
           <button type="button" onClick={pickAudience} className="flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold active:opacity-70">
             <Icon name={audience === 'me' ? 'me' : 'friends'} size={18} className="text-muted" />
-            {audience === 'me' ? 'Only me' : `Friends · ${plural(friendCount, 'person', 'people')}`}
+            {audience === 'me' ? 'Only me' : shared}
             <Icon name="down" size={16} className="text-muted" />
           </button>
           {!editing && (

@@ -9,10 +9,13 @@ import { Screen } from '../components/Screen';
 import { UsernameField } from '../components/UsernameField';
 import { RULES } from '../data/rules';
 import { CLIMBERS, GYMS, seedPosts, TAKEN_USERNAMES } from '../data/seed';
+import { useAccount } from '../lib/account';
 import { crewAt, isObjectionable, suggestUsername, usernameProblem } from '../lib/logic';
 import { useStore } from '../lib/store';
 
+/** The demo's first screen. With an account, AuthScreen does this job. */
 export function Onboarding() {
+  const account = useAccount();
   const { dispatch } = useStore();
   const dialog = useDialog();
   const [name, setName] = useState('');
@@ -68,6 +71,11 @@ export function Onboarding() {
       <Button kind="primary" disabled={!trimmed || !agreed || usernameProblem(username, TAKEN_USERNAMES) !== null} onClick={start}>
         Start climbing
       </Button>
+      {account.hasServer && (
+        <Button kind="ghost" onClick={account.leaveDemo}>
+          Use an account instead
+        </Button>
+      )}
     </Screen>
   );
 }

@@ -11,14 +11,15 @@ import { useNav, type FeedTab } from '../lib/nav';
 import { useStore } from '../lib/store';
 import { GroupsPage } from './feed/GroupsPage';
 
-const TABS: { id: FeedTab; label: string }[] = [
-  { id: 'friends', label: 'Friends' },
+const tabs = (everyone: boolean): { id: FeedTab; label: string }[] => [
+  { id: 'friends', label: everyone ? 'For You' : 'Friends' },
   { id: 'groups', label: 'Groups' },
   { id: 'gyms', label: 'Gyms' },
 ];
 
 export function FeedScreen() {
   const { feedTab, openFeed } = useNav();
+  const { cloud } = useStore();
   const dialog = useDialog();
 
   return (
@@ -51,7 +52,7 @@ export function FeedScreen() {
         </div>
       </header>
 
-      <SegmentedTabs label="Feed" tabs={TABS} selected={feedTab} onSelect={openFeed}>
+      <SegmentedTabs label="Feed" tabs={tabs(cloud !== null)} selected={feedTab} onSelect={openFeed}>
         {feedTab === 'friends' && <Friends />}
         {feedTab === 'groups' && <GroupsPage />}
         {feedTab === 'gyms' && <HomeGym />}
@@ -60,21 +61,21 @@ export function FeedScreen() {
   );
 }
 
-/** Posts from people you've added, plus your own. */
+/** With an account, everyone's shared posts. In the demo, those of people you've added. Your own either way. */
 function Friends() {
-  const { state } = useStore();
+  const { state, cloud } = useStore();
   const { open } = useNav();
-  const posts = visiblePosts(state, null).filter((p) => (p.authorId === ME && p.audience !== 'me') || state.friendIds.includes(p.authorId));
+  const posts = visiblePosts(state, null).filter((p) => (p.authorId === ME ? p.audience !== 'me' : cloud !== null || state.friendIds.includes(p.authorId)));
 
   const list = useActivePost(posts.map((p) => p.id).join());
 
   return (
     <div ref={list} className="flex flex-col gap-3.5">
-      <p className="text-[13px] text-muted">Other climbers here are samples for now.</p>
+      {!cloud && <p className="text-[13px] text-muted">Other climbers here are samples for now.</p>}
       {posts.length === 0 ? (
         <Card>
           <h2 className="text-[17px] font-bold">Nothing here yet</h2>
-          <p className="text-[13px] text-muted">Tap + to film a climb, or add friends to see theirs.</p>
+          <p className="text-[13px] text-muted">{cloud ? 'Tap + to film a climb and be the first to share one.' : 'Tap + to film a climb, or add friends to see theirs.'}</p>
           <Button onClick={() => open({ kind: 'sheet', name: 'friends' })}>Find friends</Button>
         </Card>
       ) : (

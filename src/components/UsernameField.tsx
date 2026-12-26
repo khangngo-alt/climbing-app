@@ -1,9 +1,11 @@
 import { TAKEN_USERNAMES } from '../data/seed';
+import { useAccount } from '../lib/account';
 import { usernameProblem } from '../lib/logic';
 
 /** Username input that says right away what's wrong. Capitals become lowercase as you type. */
 export function UsernameField({ value, onChange }: { value: string; onChange: (username: string) => void }) {
-  const problem = value ? usernameProblem(value, TAKEN_USERNAMES) : null;
+  const demo = useAccount().mode === 'demo'; // with accounts, the server knows which ones are taken
+  const problem = value ? usernameProblem(value, demo ? TAKEN_USERNAMES : []) : null;
   return (
     <>
       <div className="flex min-h-11 items-center rounded-lg bg-raised px-3 text-base">
@@ -22,7 +24,7 @@ export function UsernameField({ value, onChange }: { value: string; onChange: (u
         />
       </div>
       <p id="username-help" role="status" className={`text-[13px] ${problem ? 'text-danger' : 'text-muted'}`}>
-        {problem ?? 'Letters, numbers, _ and . only. Checked against climbers in this app for now.'}
+        {problem ?? (demo ? 'Letters, numbers, _ and . only. Checked against climbers in this app for now.' : 'Letters, numbers, _ and . only.')}
       </p>
     </>
   );

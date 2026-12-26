@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { LOOPS } from '../data/media';
-import { climberName, CLIMBERS } from '../data/seed';
+import { useClimbers } from '../hooks/useClimbers';
 import { useGymName } from '../hooks/useGymName';
 import { useNow } from '../hooks/useNow';
 import { likedBy, ME, plural, postDate, TRASH_DAYS } from '../lib/logic';
@@ -19,7 +19,8 @@ import { VideoClip } from './VideoClip';
 
 /** `autoplay`: this card is in the feed, where clips play by themselves as you scroll. */
 export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: boolean }) {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const { find, nameOf: climberName } = useClimbers();
   const nav = useNav();
   const dialog = useDialog();
   const toast = useToast();
@@ -28,8 +29,9 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
   const mine = post.authorId === ME;
   const author = mine ? (state.profile?.name ?? 'You') : climberName(post.authorId);
   const tagged = (post.taggedIds ?? []).filter((id) => !state.blockedIds.includes(id));
-  const username = mine ? state.profile?.username : CLIMBERS.find((c) => c.id === post.authorId)?.username;
-  const gym = useGymName()(post.gymId);
+  const username = mine ? state.profile?.username : find(post.authorId)?.username;
+  const gymName = useGymName();
+  const gym = post.gymId ? gymName(post.gymId) : undefined;
   const liked = post.bumps.includes(ME);
   const likes = likedBy(post, state);
   const comments = post.comments.filter((c) => !state.blockedIds.includes(c.authorId)).length;
@@ -77,7 +79,7 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
                 dispatch({ type: 'report', postId: post.id });
                 dialog({
                   title: 'Post hidden',
-                  message: 'In this prototype the report stays on your phone. With a server it goes to a moderator.',
+                  message: cloud ? 'Thanks. The report went to the people who run Topout.' : 'In the demo, the report stays on your phone.',
                   choices: [{ label: 'OK' }],
                 });
               },
@@ -90,12 +92,12 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
   return (
     <Card>
       <div className="flex items-center gap-2">
-        <Avatar name={author} photo={mine ? state.profile?.photo : undefined} />
+        <Avatar name={author} photo={mine ? state.profile?.photo : find(post.authorId)?.photo} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[17px] font-bold">{author}</p>
           <p className="truncate text-[13px] text-muted">
             @{username}
-            {!post.video && ` · ${gym}`}
+            {!post.video && gym && ` · ${gym}`}
             {post.audience === 'me' && ' · Only you'}
           </p>
         </div>

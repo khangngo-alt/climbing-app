@@ -1,5 +1,5 @@
-// Made-up gyms and climbers so the social screens have something to show
-// before there's a real server. Delete this file once accounts exist.
+// Made-up gyms and climbers so the demo has something to show. Accounts never see them:
+// use useClimbers in components, which picks these or real people.
 import type { Climber, Group, Gym, Post } from '../types';
 
 export const GYMS: Gym[] = [
@@ -28,11 +28,8 @@ export const PUBLIC_GROUPS: Group[] = [
 
 /** Use useGymName in components; it knows the gyms you've added. */
 export function gymName(id: string, added: Gym[]): string {
+  if (!id) return 'No gym yet';
   return [...GYMS, ...added].find((g) => g.id === id)?.name ?? 'Unknown gym';
-}
-
-export function climberName(id: string): string {
-  return CLIMBERS.find((c) => c.id === id)?.name ?? 'Climber';
 }
 
 export function seedPosts(now: number): Post[] {

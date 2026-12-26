@@ -9,6 +9,24 @@ Install Node 24 (LTS) from https://nodejs.org, then:
     npm install
     npm run dev          # open the address it prints, usually http://localhost:5173
 
+Without the next step you get the demo: sample climbers, and everything stays in your browser.
+
+## Turn on accounts (Supabase)
+
+1. Put your project's address and public key in `.env.local`:
+
+       VITE_SUPABASE_URL=https://....supabase.co
+       VITE_SUPABASE_ANON_KEY=...
+
+   Use the "publishable" or "anon" key, never the "secret" or "service_role" one: this key ends up in the app.
+2. In Supabase, open **SQL Editor**, paste all of `supabase/schema.sql` and press Run. It makes the tables, the security rules and the two file buckets. Running it again is safe.
+3. **Authentication > URL Configuration**: set the Site URL to where the app runs (`http://localhost:5173` for now). Confirmation emails link there.
+4. While testing, you can turn off **Authentication > Sign In / Providers > Email > Confirm email**. Supabase's own mail service only sends a few messages an hour. Before real users, turn it back on and connect a mail sender.
+
+Reports from climbers land in **Table Editor > reports**.
+
+## Commands
+
 `Ctrl+C` stops it. Other commands: `npm test`, `npm run typecheck`, `npm run build`.
 
 ## Put it on your iPhone
@@ -50,10 +68,14 @@ After changing code: `npm run ios`, then press Run.
     src/components/      buttons, cards, camera, video player
     src/lib/logic.ts     all the rules (stats, streaks, reducer); tested
     src/lib/store.tsx    saving data
+    src/lib/account.tsx  signing up, in and out
+    src/lib/cloudSync.ts   reading and writing Supabase tables
+    src/lib/cloudClips.ts  uploading and opening clips
+    supabase/schema.sql  the database and its security rules
     src/lib/videoStore.ts  saving clips
     src/lib/musicService.ts  finding and playing songs
     src/lib/gymService.ts  finding gyms near you
-    src/data/            made-up gyms and climbers, holds, music, rules
+    src/data/            made-up gyms and climbers for the demo, holds, music, rules
     src/index.css        colors
 
 ## What isn't done
@@ -63,11 +85,16 @@ After changing code: `npm run ios`, then press Run.
 - Nearby gyms come from OpenStreetMap's free public servers, which are shared and sometimes busy. Use a paid or self-hosted map service before real users. Your approximate location (about 1 km) is sent to them when you ask for gyms.
 - Trimming hides the rest of a clip but doesn't shrink the file.
 - Never run on a real iPhone. Check camera, recording, song sound with the beat icon, location, playback, keyboard and screen-stays-on first.
-- No accounts or server. Other climbers and public groups are sample data. Friends, groups, invite codes and reports stay on your phone, so a code from another phone won't work and usernames aren't unique across phones.
+- No "forgot password" screen. Someone who forgets theirs can't get back in, so add it before real users.
+- Reports go to a table, and nobody is told about them. There's no way to moderate from the app.
+- For You shows the 50 newest posts, with no loading more.
+- Clips are uploaded whole, even when trimmed. Supabase's free plan refuses files over 50 MB; those stay on the device.
+- Clips filmed in a session but never posted aren't uploaded, so they stay on that device.
+- Gyms are saved by name, so two gyms with the same name count as one.
 - No timelapse and no app blocking (the thing that makes Latent useful).
 - Data is in browser storage, which iOS can clear when space is low. Move to Capacitor's Preferences and Filesystem plugins before real users.
 - `SUPPORT_EMAIL` and `DISCORD_URL` in `src/data/rules.ts` need real values. Until then Send Feedback and Join our Discord say "coming soon".
-- Signing out keeps everything on the phone and has no password, so it doesn't protect the data from someone holding it.
+- Signing out of the demo keeps everything on the phone, with no password. Signing out of an account clears it from the device, except for clips that were never posted.
 
 ## From here to the App Store
 
@@ -76,7 +103,7 @@ Do these in order.
 1. **Use it at the gym for a week.** Write down every annoyance. This is free and decides the rest.
 2. **Fix that list.**
 3. **Build the lock-in feature** (timelapse of a whole session). KAYA already has climbing video and a feed, so this is your reason to exist.
-4. **Add a server** (Supabase): accounts, shared feed, video storage, moderation, in-app account deletion. Video storage becomes a real monthly cost as people join.
+4. **Finish the server**: password reset, moderation, a mail sender. Accounts, the shared feed, video storage and in-app account deletion are done. Video storage becomes a real monthly cost as people join.
 5. **Ship**: Apple Developer Program ($99/year, adults only), TestFlight with friends at one gym, privacy policy, support email, screenshots, review.
 
 Apple can reject apps that feel like a repackaged website (guideline 4.2), so native touches matter before step 5.

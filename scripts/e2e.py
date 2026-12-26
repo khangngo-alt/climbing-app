@@ -3,10 +3,12 @@
 
   npm run build
   python3 scripts/e2e.py            # needs: pip install playwright, and Google Chrome
-  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit, gyms or settings
+  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit, gyms,
+                                    # settings, cloud, offline or account
 
 The flows don't depend on each other, so by default they run at the same time.
-Apple's songs and the gym map are faked, so this works offline and never hits their limits.
+Apple's songs, the gym map and Supabase are faked, so this works offline and never touches real data.
+Most flows run in the demo; cloud, offline and account cover the parts with a login.
 
 This runs in desktop Chrome. It does NOT test the iPhone; check the camera, sound and
 saved clips on a real phone.
@@ -24,6 +26,8 @@ from pathlib import Path
 from urllib.parse import unquote_plus
 
 from playwright.sync_api import expect, sync_playwright
+
+from fake_supabase import FakeSupabase
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = Path(os.environ.get("SHOTS", ROOT / "dist" / "screenshots"))
@@ -84,13 +88,15 @@ GYM_MAP = {"elements": [
 class App:
     """One browser window plus the shortcuts the flows use."""
 
-    def __init__(self, browser, url, errors, init=None, storage=None, **context):
+    def __init__(self, browser, url, errors, init=None, storage=None, server=None, **context):
+        """server: a FakeSupabase to log in to. Without one, this opens the demo."""
         self.context = browser.new_context(device_scale_factor=2, storage_state=storage,
                                            **{"viewport": {"width": 390, "height": 844}, "permissions": ["camera", "microphone", "clipboard-read", "clipboard-write"], **context})
         self.searches = []
         self.apple_down = False
         self.gym_requests = []
         self.busy_gym_servers = 0
+        (server or FakeSupabase()).attach(self.context)
         self.context.route("https://itunes.apple.com/**", self._search)
         self.context.route("https://preview.test/**", self._media)
         self.context.route("https://overpass*/**", self._gyms)
@@ -98,7 +104,7 @@ class App:
         page.set_default_timeout(8000)
         page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
         # name any file that fails to load (browsers ask for favicon.ico on their own)
-        page.on("response", lambda r: r.status >= 400 and not r.url.endswith("/favicon.ico") and "overpass" not in r.url
+        page.on("response", lambda r: r.status >= 400 and not r.url.endswith("/favicon.ico") and "overpass" not in r.url and "/v1/" not in r.url
                 and errors.append(f"{r.status} for {r.url[:200]}"))
         page.on("console", lambda m: m.type in ("error", "warning") and "Failed to load resource" not in m.text
                 and errors.append(f"console {m.type}: {m.text}"))
@@ -112,6 +118,8 @@ class App:
           };
         """)
         page.add_init_script("navigator.share = undefined")  # its menu is outside the page
+        if not server:
+            page.add_init_script("try { localStorage.setItem('topout-demo', '1') } catch {}")
         if init:
             page.add_init_script(init)
         page.goto(url)
@@ -162,6 +170,25 @@ class App:
 
     def saved(self):
         return json.loads(self.page.evaluate("localStorage.getItem('topout-state-v1')"))
+
+    def sign_up(self, email, name, username=None):
+        self.page.get_by_role("tab", name="Sign Up").click()
+        self.page.get_by_label("Email").fill(email)
+        self.page.get_by_label("Password").fill("climbing123")
+        self.page.get_by_label("Full name").fill(name)
+        if username:
+            self.page.get_by_label("Username").fill(username)
+        self.tap("I agree to these", "Create account")
+
+    def log_in(self, email, password="climbing123"):
+        self.page.get_by_role("tab", name="Log In").click()
+        self.page.get_by_label("Email").fill(email)
+        self.page.get_by_label("Password").fill(password)
+        self.tap("Log in")
+
+    def sign_out(self):
+        self.tab("Me tab")
+        self.tap("Settings", "Sign Out", "Sign out")
 
     def scroll_feed(self, top):
         self.page.get_by_role("tabpanel").evaluate("(el, top) => el.scrollTo(0, top)", top)
@@ -1058,6 +1085,309 @@ def settings(app, **_):
     step("sign out, reload, sign back in")
 
 
+def until(app, check, what):
+    """Wait for the fake server to have something."""
+    for _ in range(60):
+        if check():
+            return
+        app.page.wait_for_timeout(100)
+    raise AssertionError(f"never happened: {what}")
+
+
+def post_clip(app, caption):
+    app.tab("New climb")
+    app.upload(str(ROOT / "public" / "demo" / "slab.mp4"))
+    app.tap("Next")
+    app.page.get_by_label("Caption").fill(caption)
+
+
+@flow
+def cloud(launch, server, **_):
+    """Two climbers with accounts, sharing with each other."""
+    play = ["--autoplay-policy=no-user-gesture-required"]
+    db = server.tables
+    server.set_up = False
+    ana = launch(play, server=server)
+    page = ana.page
+    expect(ana.button("Log in")).to_be_disabled()
+    ana.shot("auth-login")
+    page.get_by_role("tab", name="Sign Up").click()
+    ana.shot("auth-signup")
+    ana.sign_up("ana@example.com", "Ana Lima")
+    ana.see("The server isn’t ready yet")
+    assert server.users == {}, "no account without a profile"
+    page.get_by_role("dialog").get_by_role("button", name="Try the demo").click()
+    ana.tap("Use an account instead")
+    server.set_up = True
+    step("says when the database isn't set up, demo and back")
+
+    server.add_user("maya@example.com", "climbing123", "maya", "Maya Real")
+    ana.sign_up("ana@example.com", "Ana Lima", "maya")
+    ana.see("That username is taken")
+    ana.tap("OK")
+    page.get_by_label("Username").fill("ana.l")
+    page.get_by_label("Search gyms").fill("Granite Hall")
+    ana.tap("Use “Granite Hall” as my gym", "Create account")
+    ana.see("Nothing here yet")
+    expect(page.get_by_text("Finally stuck the last move")).to_have_count(0)  # no sample people
+    me = next(p for p in db["profiles"] if p["username"] == "ana.l")
+    assert me["full_name"] == "Ana Lima" and me["home_gym"] == "Granite Hall", me
+    step("sign up, taken username, home gym")
+
+    post_clip(ana, "First real send")
+    ana.see("Everyone")
+    ana.tap("Add music")
+    page.get_by_label("Search music").fill("summit")
+    ana.tap("Save Summit Song")
+    ana.button("Summit Song The Crimps").click()
+    ana.tap("Use this song", "Post Send")
+    ana.see("First real send")
+    until(ana, lambda: db["climbs"] and db["climbs"][0]["video_url"], "clip uploaded")
+    row = db["climbs"][0]
+    assert row["video_url"].startswith(me["id"] + "/") and row["thumbnail_url"].endswith(".jpg"), row
+    assert row["song_title"] == "Summit Song" and row["song_duration_sec"] == 30 and row["gym_name"] == "Granite Hall", row
+    assert row["outcome"] == "send" and row["audience"] == "everyone" and not row["is_draft"], row
+    assert [s["song_id"] for s in db["saved_songs"]] == ["101"] and len(db["sessions"]) == 1
+    assert ana.playing() == BOTH and ana.videos()[0]["width"] > 0
+    page.reload()
+    ana.see("First real send")
+    ana.playing()
+    assert ana.videos()[0]["width"] > 0, "after a reload the clip comes from the server"
+    ana.shot("cloud-feed")
+    step("post a clip with a song: file, row, log and saved song all reach the server")
+
+    bo = launch(play, server=server)
+    bo.log_in("bo@example.com")
+    bo.see("That didn’t match")
+    bo.tap("OK")
+    bo.sign_up("bo@example.com", "Bo Berg", "bo_b")
+    bo.see("First real send")
+    bo.see("@ana.l")
+    bo.playing()
+    assert bo.videos()[0]["width"] > 0, "someone else can watch it"
+    bo.button("Like").first.click()
+    bo.see("Liked by you")
+    bo.page.get_by_role("button", name=re.compile("^Comments")).first.click()
+    bo.page.get_by_label("Comment", exact=True).fill("Strong!")
+    bo.tap("Send")
+    bo.see("Strong!")
+    expect(bo.button("Like comment by Bo Berg")).to_have_count(0)
+    bo.page.keyboard.press("Escape")
+    until(bo, lambda: db["likes"] and db["comments"], "like and comment saved")
+    server.announce("likes")
+    ana.see("Liked by Bo Berg")
+    expect(ana.button("Comments, 1")).to_be_visible()
+    step("another climber sees, likes and comments; it shows up live")
+
+    bo.tab("Groups")
+    bo.page.get_by_role("button", name="Ana is on Topout").click()
+    bo.page.get_by_label("Search climbers").fill("maya")
+    bo.tap("Add Maya Real")
+    bo.page.get_by_label("Search climbers").fill("nobody here")
+    bo.see("No climbers match")
+    bo.tap("Close")
+    until(bo, lambda: len(db["follows"]) == 1, "follow saved")
+    bo.tap("Create a Group")
+    bo.page.get_by_label("Group name").fill("Night Shift")
+    bo.shot("cloud-create-group")
+    bo.tap("Maya Real", "Create group")
+    bo.see("Invite code")
+    until(bo, lambda: len(db["group_members"]) == 2, "group saved")
+    ana.tab("Groups")
+    ana.tap("Join with a code")
+    ana.page.get_by_label("Invite code").fill("ZZZZZ9")
+    ana.tap("Join group")
+    ana.see("No group has that code")
+    ana.page.get_by_label("Invite code").fill(db["groups"][0]["invite_code"])
+    ana.tap("Join group")
+    ana.page.get_by_role("dialog", name="Night Shift").wait_for()
+    ana.see("@bo_b")
+    ana.tap("Close")
+    ana.shot("cloud-groups")
+    step("find people, follow, make a group, join it with its code")
+
+    bo.tap("Close")
+    bo.tab("For You")
+    bo.tap("Options for Ana Lima's post", "Block Ana Lima")
+    bo.see("Nothing here yet")
+    until(bo, lambda: len(db["blocks"]) == 1, "block saved")
+    bo.tab("Me tab")
+    bo.tap("Settings", "Blocked Accounts", "Unblock Ana Lima", "Back", "Back")
+    until(bo, lambda: db["blocks"] == [], "unblock saved")
+    bo.page.reload()
+    bo.tap("Options for Ana Lima's post", "Report post", "OK")
+    until(bo, lambda: len(db["reports"]) == 1, "report saved")
+    bo.page.reload()
+    bo.see("Nothing here yet")
+    step("block, unblock, report")
+
+
+@flow
+def account(launch, server, **_):
+    """Profile, deleted posts, drafts, signing out, and the climbs from before you had an account."""
+    app = launch([], server=server)
+    page = app.page
+    db = server.tables
+    server.add_user("maya@example.com", "climbing123", "maya", "Maya Real")
+    app.tap("Try the demo")
+    app.onboard("Khang")
+    app.tab("New climb")
+    app.tap("Use demo clip", "Next")
+    page.get_by_label("Caption").fill("From the demo")
+    app.tap("Post Send")
+    app.see("From the demo")
+    app.tab("Me tab")
+    app.tap("Settings", "Sign Out", "Sign out", "Use an account")
+    server.confirm_email = True
+    app.sign_up("k@example.com", "Khang N", "khang")
+    app.see("Check your email")
+    app.shot("auth-check-email")
+    app.tap("Go to Log In")
+    app.log_in("k@example.com")
+    app.see("Confirm your email first")
+    app.tap("OK")
+    server.users["k@example.com"]["confirmed"] = True
+    app.log_in("k@example.com")
+    app.see("Bring your climbs with you?")
+    app.shot("cloud-bring-over")
+    app.tap("Move them")
+    app.tab("Me tab")
+    expect(page.get_by_label("Sends: 1")).to_be_visible()
+    app.tab("Me")
+    app.see("From the demo")
+    app.see("Only you")
+    until(app, lambda: len(db["climbs"]) == 1 and len(db["sessions"]) == 1, "climbs moved")
+    assert db["climbs"][0]["audience"] == "me" and db["climbs"][0]["gym_name"] == "Harbor Boulders"
+    left = app.saved()
+    assert left["sessions"] == [] and all(p["authorId"] != "me" for p in left["posts"])
+    page.reload()
+    app.see("Nothing here yet")
+    expect(page.get_by_role("dialog")).to_have_count(0)  # asked once
+    step("confirm email, log in, move climbs from the demo")
+
+    app.tab("Me tab")
+    app.tap("Edit Profile")
+    page.get_by_label("Username").fill("maya")
+    app.tap("Save")
+    app.see("That username is taken")
+    app.tap("OK")
+    page.get_by_label("Username").fill("khang.sends")
+    page.get_by_label("Bio").fill("Slab lover")
+    page.get_by_label("Phone Number").fill("+1 555 010 0222")
+    with page.expect_file_chooser() as chooser:
+        app.tap("Change profile picture")
+    chooser.value.set_files(str(ROOT / "public" / "demo" / "cave.jpg"))
+    app.see("Change picture")
+    app.tap("Save")
+    expect(page.get_by_role("heading", name="@khang.sends")).to_be_visible()
+    row = next(p for p in db["profiles"] if p["username"] == "khang.sends")
+    assert row["bio"] == "Slab lover" and row["phone"] == "+1 555 010 0222" and row["avatar_url"] in server.avatars, row
+    page.reload()
+    app.tab("Me tab")
+    app.see("Slab lover")
+    app.shot("cloud-profile")
+    step("edit profile on the server, taken username, picture")
+
+    app.tab("Me")
+    app.tap("Options for Khang N's post", "Delete post")
+    until(app, lambda: db["climbs"][0]["deleted_at"], "post in the trash")
+    page.reload()
+    app.tab("Me tab")
+    app.tap("Settings", "Recently Deleted", "Restore V3")
+    until(app, lambda: db["climbs"][0]["deleted_at"] is None, "post restored")
+    app.tap("Back", "Back")
+    app.tab("Me")
+    app.tap("Options for Khang N's post", "Delete post", "Settings", "Recently Deleted", "Delete V3 forever", "Delete forever")
+    until(app, lambda: db["climbs"] == [], "post gone for good")
+    app.tap("Back", "Back")
+    step("delete, restore and delete for good on the server")
+
+    post_clip(app, "For later")
+    app.tap("Save Draft", "OK")
+    until(app, lambda: db["climbs"] and db["climbs"][0]["is_draft"] and db["climbs"][0]["video_url"], "draft and clip saved")
+    clip = db["climbs"][0]["video_url"]
+    app.sign_out()
+    app.see("Try the demo")
+    left = page.evaluate("Object.keys(localStorage).filter(k => k.includes(':') && !k.startsWith('topout-asked'))")
+    assert left == [], f"signing out clears the account from this device: {left}"
+    page.reload()
+    app.log_in("k@example.com")
+    app.tab("Me tab")
+    app.tap("Drafts (1)", "Resume draft V3", "Play clip")
+    app.playing()
+    assert app.videos()[0]["width"] > 0
+    app.tap("Post Send")
+    app.see("For later")
+    until(app, lambda: len(db["climbs"]) == 1 and not db["climbs"][0]["is_draft"], "draft posted")
+    assert db["climbs"][0]["video_url"] == clip and clip in server.files, "the post keeps the draft's file"
+    step("a draft follows you through signing out and in")
+
+    app.tab("Me tab")
+    app.tap("Settings", "Privacy")
+    app.shot("cloud-privacy")
+    app.tap("Delete my account and data", "Delete everything")
+    app.see("Your account is deleted")
+    assert "k@example.com" not in server.users and server.files == set() and db["climbs"] == db["sessions"] == []
+    app.tap("OK")
+    server.add_user("bare@example.com", "climbing123")  # as if made in the dashboard
+    server.users["bare@example.com"]["confirmed"] = True
+    app.log_in("bare@example.com")
+    app.see("Finish your profile")
+    page.get_by_label("Full name").fill("Bare")
+    app.tap("I agree to these", "Start climbing")
+    app.see("Nothing here yet")
+    step("delete the account and its files; finish an account without a profile")
+
+
+@flow
+def offline(launch, server, **_):
+    """The bucket is missing, the connection drops, the server says no."""
+    app = launch([], server=server)
+    page = app.page
+    db = server.tables
+    server.bucket_ready = False
+    app.sign_up("ana@example.com", "Ana Lima", "ana")
+    post_clip(app, "Local clip")
+    app.tap("Post Send")
+    app.see("Clip storage isn’t ready")
+    app.see("Local clip")
+    until(app, lambda: db["climbs"], "post saved without its clip")
+    assert db["climbs"][0]["video_url"] is None
+    page.reload()
+    app.see("Local clip")
+    app.playing()
+    assert app.videos()[0]["width"] > 0, "the clip still plays from this device"
+    app.sign_out()
+    app.see("Some things haven’t been saved yet")
+    app.tap("Stay signed in")
+    server.bucket_ready = True
+    page.reload()
+    until(app, lambda: db["climbs"][0]["video_url"], "clip uploaded once the bucket exists")
+    step("no bucket: the post goes up, the clip waits on this device")
+
+    app.see("Local clip")
+    page.wait_for_timeout(1500)
+    server.down = True
+    app.button("Like").first.click()
+    app.see("Liked by you")
+    page.reload()
+    app.see("Liked by you")  # still there from this device's copy
+    assert db["likes"] == []
+    server.down = False
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    until(app, lambda: len(db["likes"]) == 1, "like sent once back online")
+    app.see("Liked by you")
+    step("changes made offline are kept and sent later")
+
+    server.refuse_table = "comments"
+    page.get_by_role("button", name=re.compile("^Comments")).first.click()
+    page.get_by_label("Comment", exact=True).fill("Not allowed")
+    app.tap("Send")
+    app.see("Something couldn’t be saved, so it was put back")
+    expect(page.get_by_text("Not allowed")).to_have_count(0)
+    step("a change the server refuses is taken back, and says so")
+
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -1072,18 +1402,24 @@ def serve():
 def run(name):
     url = serve()
     errors = []
+    opened = []
     with sync_playwright() as p:
-        def launch(args, init=None, storage=None, **context):
+        def launch(args, init=None, storage=None, server=None, **context):
             browser = p.chromium.launch(channel="chrome", args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", *args])
-            return App(browser, url, errors, init, storage, **context)
+            opened.append(browser)
+            return App(browser, url, errors, init, storage, server, **context)
 
-        app = launch(["--autoplay-policy=no-user-gesture-required"])
+        # flows with accounts open their own windows
+        app = None if name in ("cloud", "account", "offline") else launch(["--autoplay-policy=no-user-gesture-required"])
         try:
-            FLOWS[name](app, launch=launch)
+            FLOWS[name](app=app, launch=launch, server=FakeSupabase())
         except Exception:
-            app.page.screenshot(path=str(SHOTS / f"failed-{name}.png"))
+            for n, context in enumerate(c for b in opened for c in b.contexts):
+                context.pages[0].screenshot(path=str(SHOTS / f"failed-{name}-{n}.png"))
             print("\n".join(dict.fromkeys(errors)))
             raise
+        for context in (c for b in opened for c in b.contexts):
+            context.unroute_all(behavior="ignoreErrors")  # requests still under way don't matter anymore
     if errors:
         print("\nBrowser reported problems:")
         for e in dict.fromkeys(errors):

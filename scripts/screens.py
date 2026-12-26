@@ -14,6 +14,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 import e2e
+from fake_supabase import FakeSupabase
 
 # name: width, height, status bar, home indicator
 SIZES = {"iphone": (390, 844, 59, 34), "small": (320, 568, 0, 0)}
@@ -25,17 +26,47 @@ def shoot(size):
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", args=[
             "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
-        app = e2e.App(browser, "about:blank", errors, viewport={"width": width, "height": height},
-                      permissions=["camera", "microphone", "geolocation"], geolocation={"latitude": 40.7123, "longitude": -74.0067})
-        page = app.page
-        if top:
-            app.context.new_cdp_session(page).send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": top, "bottom": bottom}})
-        page.goto(e2e.serve())
+        url = e2e.serve()
+
+        def open_app(server=None):
+            app = e2e.App(browser, "about:blank", errors, server=server, viewport={"width": width, "height": height},
+                          permissions=["camera", "microphone", "geolocation"], geolocation={"latitude": 40.7123, "longitude": -74.0067})
+            if top:
+                app.context.new_cdp_session(app.page).send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": top, "bottom": bottom}})
+            app.page.goto(url)
+            return app
 
         def shot(name):
             page.wait_for_timeout(600)  # let things finish sliding in
             page.screenshot(path=str(e2e.SHOTS / f"{size}-{name}.png"))
             names.append(name)
+
+        # with an account
+        server = FakeSupabase()
+        app = open_app(server)
+        page = app.page
+        shot("login")
+        page.get_by_role("tab", name="Sign Up").click()
+        shot("signup")
+        app.sign_up("ana@example.com", "Ana Lima", "ana.l")
+        app.see("Nothing here yet")
+        shot("account-empty")
+        e2e.post_clip(app, "First real send")
+        shot("account-details")
+        app.tap("Post Send")
+        app.see("First real send")
+        shot("account-feed")
+        app.tab("Groups")
+        shot("account-groups")
+        app.tab("Me tab")
+        app.tap("Settings", "Privacy")
+        shot("account-privacy")
+        app.context.unroute_all(behavior="ignoreErrors")
+        app.context.close()
+
+        # the demo
+        app = open_app()
+        page = app.page
 
         shot("onboarding")
         app.onboard()

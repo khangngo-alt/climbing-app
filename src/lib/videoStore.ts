@@ -35,20 +35,30 @@ export async function saveVideo(blob: Blob): Promise<string> {
   return name;
 }
 
+export async function getVideoBlob(name: string): Promise<Blob | null> {
+  const blob = memory.get(name);
+  if (blob) return blob;
+  try {
+    return (await run<Blob | undefined>('readonly', (s) => s.get(name))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getVideoUri(name: string): Promise<string | null> {
   const cached = urls.get(name);
   if (cached) return cached;
-  let blob = memory.get(name);
-  if (!blob) {
-    try {
-      blob = await run<Blob | undefined>('readonly', (s) => s.get(name));
-    } catch {
-      return null;
-    }
-  }
+  const blob = await getVideoBlob(name);
   if (!blob) return null;
   const url = URL.createObjectURL(blob);
   urls.set(name, url);
+  return url;
+}
+
+/** Take over a clip's address, so it keeps working for this visit after the clip is deleted here. */
+export function takeVideoUri(name: string): string | undefined {
+  const url = urls.get(name);
+  urls.delete(name);
   return url;
 }
 

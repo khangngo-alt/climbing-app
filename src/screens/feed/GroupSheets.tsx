@@ -1,4 +1,4 @@
-// Making, finding and joining groups. Everything stays on this phone until there's a server.
+// Making, finding and joining groups. In the demo everything stays on this phone.
 import { useState, type FormEvent } from 'react';
 
 import { Avatar } from '../../components/Avatar';
@@ -7,7 +7,7 @@ import { Chip } from '../../components/Chip';
 import { ClimberRow, FriendButton } from '../../components/ClimberRow';
 import { useDialog } from '../../components/Dialog';
 import { Sheet } from '../../components/Sheet';
-import { CLIMBERS, PUBLIC_GROUPS } from '../../data/seed';
+import { useClimbers } from '../../hooks/useClimbers';
 import { useGymName } from '../../hooks/useGymName';
 import { useShare } from '../../hooks/useShare';
 import { cleanCode, CODE_LENGTH, isObjectionable, makeCode, makeId, plural } from '../../lib/logic';
@@ -44,30 +44,35 @@ export function GroupRow({ group }: { group: Group }) {
 
 export function FindGroupsSheet() {
   const nav = useNav();
+  const { cloud } = useStore();
+  const { publicGroups } = useClimbers();
   return (
     <Sheet title="Find a Group" onClose={nav.close}>
-      {PUBLIC_GROUPS.map((g) => (
+      {publicGroups.map((g) => (
         <GroupRow key={g.id} group={g} />
       ))}
-      <p className="text-[13px] text-muted">These groups are sample data until the app has accounts.</p>
+      {publicGroups.length === 0 && <p className="text-[15px] text-muted">No public groups yet. Create the first one.</p>}
+      {!cloud && <p className="text-[13px] text-muted">These groups are sample data for the demo.</p>}
     </Sheet>
   );
 }
 
 export function CreateGroupSheet() {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const { climbers } = useClimbers();
   const nav = useNav();
   const dialog = useDialog();
+  const [isPublic, setIsPublic] = useState(false);
   const [name, setName] = useState('');
   const [memberIds, setMemberIds] = useState<string[]>([]);
-  const friends = CLIMBERS.filter((c) => state.friendIds.includes(c.id));
+  const friends = climbers.filter((c) => state.friendIds.includes(c.id));
   const trimmed = name.trim();
 
   const create = (event: FormEvent) => {
     event.preventDefault();
     if (!trimmed) return;
     if (isObjectionable(trimmed)) return dialog({ title: 'Pick a different name', choices: [{ label: 'OK' }] });
-    const group: Group = { id: makeId(), name: trimmed, gymId: state.profile!.gymId, code: makeCode(), memberIds, mine: true };
+    const group: Group = { id: makeId(), name: trimmed, gymId: state.profile!.gymId, code: makeCode(), memberIds, mine: true, ...(cloud && { isPublic }) };
     dispatch({ type: 'joinGroup', group });
     nav.open({ kind: 'group', groupId: group.id });
   };
@@ -98,6 +103,12 @@ export function CreateGroupSheet() {
             </div>
           </>
         )}
+        {cloud && (
+          <div>
+            <Chip label={isPublic ? 'Anyone can join ✓' : 'Anyone can join'} selected={isPublic} onClick={() => setIsPublic(!isPublic)} />
+            <p className="pt-1.5 text-[13px] text-muted">{isPublic ? 'Shown under Find a Group.' : 'Only people with the code can join.'}</p>
+          </div>
+        )}
         <Button type="submit" kind="primary" disabled={!trimmed}>
           Create group
         </Button>
@@ -110,28 +121,37 @@ export function CreateGroupSheet() {
 }
 
 export function JoinGroupSheet() {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  const { publicGroups } = useClimbers();
   const nav = useNav();
   const [code, setCode] = useState('');
-  const [missing, setMissing] = useState(false);
+  const [problem, setProblem] = useState<'missing' | 'offline' | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const join = (event: FormEvent) => {
+  const join = async (event: FormEvent) => {
     event.preventDefault();
-    const group = [...state.groups, ...PUBLIC_GROUPS].find((g) => g.code === code);
-    if (!group) return setMissing(true);
+    const group = [...state.groups, ...publicGroups].find((g) => g.code === code);
+    if (!group && cloud) {
+      setBusy(true);
+      const found = await cloud.joinGroup(code).catch(() => undefined);
+      setBusy(false);
+      if (!found) return setProblem(found === null ? 'missing' : 'offline');
+      return nav.open({ kind: 'group', groupId: found });
+    }
+    if (!group) return setProblem('missing');
     dispatch({ type: 'joinGroup', group });
     nav.open({ kind: 'group', groupId: group.id });
   };
 
   return (
     <Sheet title="Join with a code" onClose={nav.close}>
-      <form onSubmit={join} className="flex flex-col gap-3.5">
+      <form onSubmit={(e) => void join(e)} className="flex flex-col gap-3.5">
         <input
           className="min-h-14 rounded-xl bg-raised px-3 text-center text-[26px] font-extrabold tracking-[0.3em] uppercase"
           value={code}
           onChange={(e) => {
             setCode(cleanCode(e.target.value));
-            setMissing(false);
+            setProblem(null);
           }}
           placeholder="ABC234"
           aria-label="Invite code"
@@ -140,12 +160,18 @@ export function JoinGroupSheet() {
           autoCorrect="off"
           autoComplete="off"
         />
-        <p id="code-help" role="status" className={`text-[13px] ${missing ? 'text-danger' : 'text-muted'}`}>
-          {missing
-            ? 'No group on this phone has that code. Codes from other phones will work once the app has accounts.'
-            : 'Until the app has accounts, codes only work for sample groups. Try CRUX42.'}
+        <p id="code-help" role="status" className={`text-[13px] ${problem ? 'text-danger' : 'text-muted'}`}>
+          {problem === 'offline'
+            ? 'Couldn’t reach Topout. Check your connection, then try again.'
+            : cloud
+              ? problem
+                ? 'No group has that code. Check it with whoever sent it.'
+                : 'Ask someone in the group for its code.'
+              : problem
+                ? 'No group on this phone has that code. Codes from other people need an account.'
+                : 'In the demo, codes only work for sample groups. Try CRUX42.'}
         </p>
-        <Button type="submit" kind="primary" disabled={code.length < CODE_LENGTH}>
+        <Button type="submit" kind="primary" disabled={busy || code.length < CODE_LENGTH}>
           Join group
         </Button>
       </form>
@@ -158,9 +184,10 @@ export function GroupSheet({ groupId }: { groupId: string }) {
   const nav = useNav();
   const dialog = useDialog();
   const share = useShare();
+  const { climbers } = useClimbers();
   const group = state.groups.find((g) => g.id === groupId);
   if (!group) return null;
-  const members = CLIMBERS.filter((c) => group.memberIds.includes(c.id) && !state.blockedIds.includes(c.id));
+  const members = climbers.filter((c) => group.memberIds.includes(c.id) && !state.blockedIds.includes(c.id));
 
   const leave = () =>
     dialog({
@@ -193,7 +220,7 @@ export function GroupSheet({ groupId }: { groupId: string }) {
       <h2 className="text-[17px] font-bold">Members</h2>
       <ClimberRow name={`${state.profile!.name} (you)`} detail={`@${state.profile!.username}`} />
       {members.map((c) => (
-        <ClimberRow key={c.id} name={c.name} detail={`@${c.username}`}>
+        <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={`@${c.username}`}>
           <FriendButton climber={c} />
         </ClimberRow>
       ))}
