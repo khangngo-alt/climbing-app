@@ -337,6 +337,11 @@ export function referencedVideos(state: AppState): Set<string> {
 
 // ------------------------------------------------------------------ state changes
 
+export type PostChanges = Pick<
+  Post,
+  'grade' | 'color' | 'sent' | 'attempts' | 'styles' | 'video' | 'caption' | 'music' | 'taggedIds' | 'audience'
+>;
+
 export type Action =
   | { type: 'load'; state: AppState }
   | { type: 'onboard'; profile: Profile; seedPosts: Post[]; friendIds: string[] }
@@ -352,6 +357,7 @@ export type Action =
   | { type: 'addPost'; post: Post; draftId?: string }
   /** post a climb and log it; sessionId is only used if a new session is needed */
   | { type: 'postClimb'; post: Post; problemId: string; sessionId: string; draftId?: string }
+  | { type: 'editPost'; postId: string; changes: PostChanges }
   | { type: 'saveDraft'; draft: SavedDraft }
   | { type: 'deleteDraft'; draftId: string }
   | { type: 'addFriend'; climberId: string }
@@ -386,16 +392,21 @@ function updatePost(state: AppState, postId: string, change: (p: Post) => Post):
 }
 
 /** Add a posted climb to the running session, else today's latest at that gym, else a new one. */
-function logPost(sessions: Session[], activeId: string | null, post: Post, problemId: string, sessionId: string): Session[] {
-  const problem: Problem = {
-    id: problemId,
+/** The log entry for a posted climb: that many attempts, with the clip on the last one. */
+function problemFrom(post: Post, id: string): Problem {
+  return {
+    id,
     grade: post.grade,
     color: post.color,
     attempts: Array.from({ length: post.attempts }, (_, i) => {
       const last = i === post.attempts - 1;
-      return { id: `${problemId}-${i}`, at: post.createdAt, sent: last && post.sent, video: last ? post.video : undefined };
+      return { id: `${id}-${i}`, at: post.createdAt, sent: last && post.sent, video: last ? post.video : undefined };
     }),
   };
+}
+
+function logPost(sessions: Session[], activeId: string | null, post: Post, problemId: string, sessionId: string): Session[] {
+  const problem = problemFrom(post, problemId);
   const day = (ts: number) => new Date(ts).toDateString();
   const target =
     sessions.find((s) => s.id === activeId) ??
@@ -464,10 +475,26 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'postClimb':
       return {
         ...state,
-        posts: [action.post, ...state.posts],
+        posts: [{ ...action.post, problemId: action.problemId }, ...state.posts],
         sessions: logPost(state.sessions, state.activeSessionId, action.post, action.problemId, action.sessionId),
         drafts: withoutDraft(state, action.draftId),
       };
+    case 'editPost': {
+      const before = state.posts.find((p) => p.id === action.postId);
+      if (!before) return state;
+      const after = { ...before, ...action.changes };
+      // keep the log entry in step, but never drop attempts added to it since
+      const relog = (p: Problem): Problem =>
+        p.id !== before.problemId
+          ? p
+          : p.attempts.length === before.attempts
+            ? problemFrom(after, p.id)
+            : { ...p, grade: after.grade, color: after.color };
+      return {
+        ...updatePost(state, action.postId, () => after),
+        sessions: before.problemId ? state.sessions.map((s) => ({ ...s, problems: s.problems.map(relog) })) : state.sessions,
+      };
+    }
     case 'saveDraft':
       return { ...state, drafts: [action.draft, ...withoutDraft(state, action.draft.id)] };
     case 'deleteDraft':

@@ -2,7 +2,7 @@
 // read all of the app's navigation in one screenful.
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
-import type { ClimbStyle, Music, Trim, VideoRef } from '../types';
+import type { Audience, ClimbStyle, Music, Trim, VideoRef } from '../types';
 
 export type Tab = 'feed' | 'climb' | 'me';
 /** The pages inside the Me tab. */
@@ -11,7 +11,7 @@ export type HubSection = 'log' | 'gym' | 'me';
 export type FeedTab = 'friends' | 'groups' | 'gyms';
 
 /** A clip on its way into a post: a new file that isn't saved yet, or one we already have. */
-export type DraftClip = { kind: 'file'; blob: Blob; trim?: Trim } | { kind: 'ref'; video: VideoRef };
+export type DraftClip = { kind: 'file'; blob: Blob; trim?: Trim; coverSec?: number } | { kind: 'ref'; video: VideoRef };
 
 export type Draft = {
   clip?: DraftClip;
@@ -22,8 +22,11 @@ export type Draft = {
   gymId: string;
   /** already in the log, so posting shouldn't log it again */
   logged: boolean;
-  // only when reopening a saved draft
+  // only when reopening something: a saved draft, or a post to edit
   draftId?: string;
+  postId?: string;
+  taggedIds?: string[];
+  audience?: Audience;
   styles?: ClimbStyle[];
   music?: Music;
   songLengthSec?: number;

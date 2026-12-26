@@ -22,6 +22,7 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
   const now = useNow();
   const mine = post.authorId === ME;
   const author = mine ? (state.profile?.name ?? 'You') : climberName(post.authorId);
+  const tagged = (post.taggedIds ?? []).filter((id) => !state.blockedIds.includes(id));
   const bumped = post.bumps.includes(ME);
   const comments = post.comments.filter((c) => !state.blockedIds.includes(c.authorId)).length;
   const result = post.sent
@@ -36,11 +37,25 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
         ? null
         : music.kind === 'loop' ? LOOPS[music.id].title : `${music.title} · ${music.artist}`;
 
+  const edit = () => {
+    const { grade, color, attempts, sent, styles, caption, taggedIds, audience, gymId, video } = post;
+    nav.open({
+      kind: 'details',
+      draft: {
+        ...{ grade, color, attempts, sent, styles, caption, taggedIds, audience, gymId, music },
+        clip: video && { kind: 'ref', video },
+        postId: post.id,
+        logged: true,
+      },
+    });
+  };
+
   const openMenu = () =>
     dialog({
       title: mine ? 'Your post' : `${author}'s post`,
       choices: mine
         ? [
+            { label: 'Edit post', kind: 'primary', onClick: edit },
             { label: 'Delete post', kind: 'danger', onClick: () => dispatch({ type: 'deletePost', postId: post.id }) },
             { label: 'Cancel' },
           ]
@@ -70,6 +85,7 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
           <p className="truncate text-[17px] font-bold">{author}</p>
           <p className="text-[13px] text-muted">
             {gymName(post.gymId)} · {timeAgo(post.createdAt, now)}
+            {post.audience === 'me' && ' · Only you'}
           </p>
         </div>
         <IconButton icon="more" label={`Options for ${author}'s post`} onClick={openMenu} className="text-muted" />
@@ -93,6 +109,7 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
       </div>
       {post.caption && <p className="text-[15px] leading-snug break-words">{post.caption}</p>}
       {post.styles && post.styles.length > 0 && <p className="text-[13px] text-muted">{post.styles.join(' · ')}</p>}
+      {tagged.length > 0 && <p className="text-[13px] text-muted">With {tagged.map(climberName).join(', ')}</p>}
       {musicLine && (
         <p className="flex items-center gap-2 text-[13px] text-muted">
           <Icon name="music" size={16} />

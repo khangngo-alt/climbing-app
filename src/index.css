@@ -12,6 +12,7 @@
   --color-on-accent: #160a04;
   --color-send: #3ddc97;
   --color-danger: #ff5c72;
+  --font-display: 'Instrument Serif', ui-serif, Georgia, serif;
 }
 
 @theme {

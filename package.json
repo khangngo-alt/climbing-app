@@ -12,6 +12,7 @@
     "ios": "npm run build && cap sync ios && cap open ios"
   },
   "dependencies": {
+    "@fontsource/instrument-serif": "^6.0.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },

@@ -1,26 +1,29 @@
-// The last step before posting: what you climbed, how it went, and a song.
-import { useState, type ReactNode } from 'react';
+// Everything about one climb on a single page: its clip, grade, song and who sees it.
+// Used for a new climb, a saved draft, and editing a post.
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 
-import { Button, IconButton } from '../components/Button';
-import { Chip } from '../components/Chip';
 import { ClipPlayer } from '../components/ClipPlayer';
+import { CoverSheet, TagSheet, TrimSheet } from '../components/ClipSheets';
+import { ClipThumb } from '../components/ClipThumb';
 import { useDialog } from '../components/Dialog';
 import { GradeSelector } from '../components/GradeSelector';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { SongPicker, type PickedSong } from '../components/SongPicker';
 import { HOLD_COLORS } from '../data/holds';
 import { LOOPS } from '../data/media';
-import { gymName } from '../data/seed';
+import { climberName, gymName } from '../data/seed';
 import { STYLES } from '../data/styles';
 import { useBlobUrl } from '../hooks/useBlobUrl';
+import { useClipLength } from '../hooks/useClipLength';
 import { useVideoSource } from '../hooks/useVideoSource';
-import { isObjectionable, makeId, ME, outcomeOf, setOutcome, type Outcome } from '../lib/logic';
-import { useNav, type Draft } from '../lib/nav';
+import { clampTrim, gradeLabel, isObjectionable, makeId, MAX_CLIP_SEC, ME, outcomeOf, plural, setOutcome, type Outcome } from '../lib/logic';
+import { useNav, type Draft, type DraftClip } from '../lib/nav';
 import { useStore } from '../lib/store';
 import { saveVideo } from '../lib/videoStore';
-import type { ClimbStyle, Music, Post, VideoRef } from '../types';
+import type { Audience, ClimbStyle, Music, Trim, VideoRef } from '../types';
 
 const OUTCOMES: Outcome[] = ['Flash', 'Send', 'Attempt'];
+const OUTCOME_WORDS: Record<Outcome, string> = { Flash: 'Flashed', Send: 'Sent', Attempt: 'Projecting' };
 const MAX_ATTEMPTS = 99;
 
 function reopenSong({ music, songLengthSec }: Draft): PickedSong | null {
@@ -30,38 +33,92 @@ function reopenSong({ music, songLengthSec }: Draft): PickedSong | null {
 }
 
 export function DetailsScreen({ draft }: { draft: Draft }) {
-  const { dispatch } = useStore();
+  const { state, dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();
-  const { clip } = draft;
+  const picker = useRef<HTMLInputElement>(null);
+  const editing = draft.postId !== undefined;
+
+  const [clip, setClip] = useState<DraftClip | undefined>(draft.clip);
+  const firstClip = draft.clip?.kind === 'ref' ? draft.clip.video : draft.clip;
+  const [chosenTrim, setTrim] = useState<Trim | undefined>(firstClip?.trim);
+  const [coverSec, setCoverSec] = useState<number | undefined>(firstClip?.coverSec);
   const [grade, setGrade] = useState(draft.grade);
   const [color, setColor] = useState(draft.color);
   const [result, setResult] = useState({ sent: draft.sent, attempts: draft.attempts });
   const [styles, setStyles] = useState<ClimbStyle[]>(draft.styles ?? []);
   const [music, setMusic] = useState<Music>(draft.music ?? { kind: 'none' });
   const [song, setSong] = useState(() => reopenSong(draft)); // kept so the scrubber can reopen where you left it
-  const [pickingSong, setPickingSong] = useState(false);
   const [caption, setCaption] = useState(draft.caption ?? '');
+  const [tagged, setTagged] = useState<string[]>(draft.taggedIds ?? []);
+  const [audience, setAudience] = useState<Audience>(draft.audience ?? 'friends');
+  const [playing, setPlaying] = useState(false);
+  const [panel, setPanel] = useState<'trim' | 'cover' | 'song' | 'tag' | null>(null);
   const [saving, setSaving] = useState(false);
 
   const blobUrl = useBlobUrl(clip?.kind === 'file' ? clip.blob : null);
   const savedUrl = useVideoSource(clip?.kind === 'ref' ? clip.video : undefined);
   const src = clip?.kind === 'file' ? blobUrl : savedUrl;
-  const trim = clip?.kind === 'file' ? clip.trim : clip?.video.trim;
+  const length = useClipLength(src);
+  // a long clip added on this screen starts out as its first 30 seconds
+  const trim = chosenTrim ?? (length && length > MAX_CLIP_SEC + 0.1 ? clampTrim({ startSec: 0, endSec: MAX_CLIP_SEC }, length) : undefined);
+  const extras = { ...(trim && { trim }), ...(coverSec !== undefined && { coverSec }) };
+  const shown: VideoRef | undefined =
+    clip && { ...(clip.kind === 'ref' ? clip.video : { kind: 'saved' as const, name: '' }), trim: undefined, coverSec: undefined, ...extras };
+  // a new file's length decides its trim, so wait for it
+  const busy = saving || (clip?.kind === 'file' && length === undefined);
+
   const outcome = outcomeOf(result);
   const fewest = outcome === 'Send' ? 2 : 1;
+  const friendCount = state.friendIds.length;
 
-  const fields = JSON.stringify([grade, color, result, styles, music, caption]);
+  const fields = JSON.stringify([clip?.kind, chosenTrim, coverSec, grade, color, result, styles, music, caption, tagged, audience]);
   const [original] = useState(fields);
+
+  const openPanel = (next: typeof panel) => {
+    setPlaying(false); // so the clip and a panel never play over each other
+    setPanel(next);
+  };
+
+  const addClip = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // so picking the same file again still works
+    if (!file) return;
+    setClip({ kind: 'file', blob: file });
+    setTrim(undefined);
+    setCoverSec(undefined);
+  };
+
+  const removeClip = () =>
+    dialog({
+      title: 'Remove this clip?',
+      message: 'You can add another one, or post without.',
+      choices: [
+        {
+          label: 'Remove clip',
+          kind: 'danger',
+          onClick: () => {
+            setPlaying(false);
+            setClip(undefined);
+            setTrim(undefined);
+            setCoverSec(undefined);
+          },
+        },
+        { label: 'Cancel' },
+      ],
+    });
 
   const close = () => {
     // nothing would be lost
     if (clip?.kind !== 'file' && fields === original) return nav.close();
+    const kept = editing || draft.draftId !== undefined;
     dialog({
-      title: draft.draftId ? 'Save your changes?' : 'Save this climb for later?',
+      title: kept ? 'Save your changes?' : 'Save this climb for later?',
       choices: [
-        { label: 'Save draft', kind: 'primary', onClick: () => void saveDraft() },
-        { label: draft.draftId ? 'Discard changes' : 'Discard', kind: 'danger', onClick: nav.close },
+        editing
+          ? { label: 'Save changes', kind: 'primary', onClick: submit }
+          : { label: 'Save draft', kind: 'primary', onClick: () => void saveDraft() },
+        { label: kept ? 'Discard changes' : 'Discard', kind: 'danger', onClick: nav.close },
         { label: 'Keep editing' },
       ],
     });
@@ -69,33 +126,29 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
 
   /** Save the clip if it isn't yet, then do something with it. Clips are only saved here, so backing out leaves no stray files. */
   const withVideo = async (use: (video: VideoRef | undefined) => void) => {
-    if (saving) return;
+    if (busy) return;
     setSaving(true);
     try {
-      use(
-        clip?.kind === 'file'
-          ? { kind: 'saved', name: await saveVideo(clip.blob), ...(clip.trim && { trim: clip.trim }) }
-          : clip?.video,
-      );
+      if (clip?.kind === 'file') use({ kind: 'saved', name: await saveVideo(clip.blob), ...extras });
+      else if (clip?.video.kind === 'saved') use({ kind: 'saved', name: clip.video.name, ...extras });
+      else use(clip && { kind: 'demo', id: clip.video.id, ...extras });
     } catch {
       setSaving(false);
       dialog({ title: "Couldn't save the clip", message: 'Check that your phone has free space, then try again.', choices: [{ label: 'OK' }] });
     }
   };
 
+  const climb = { grade, color, ...result, styles, music, taggedIds: tagged, audience };
+
   const saveDraft = () =>
     withVideo((video) => {
       dispatch({
         type: 'saveDraft',
         draft: {
+          ...climb,
           id: draft.draftId ?? makeId(), // saving a draft again replaces it
           savedAt: Date.now(),
           video,
-          grade,
-          color,
-          ...result,
-          styles,
-          music,
           songLengthSec: song?.song.lengthSec,
           caption,
           gymId: draft.gymId,
@@ -106,153 +159,235 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
       dialog({ title: 'Draft saved', message: 'Find it on the + screen or in your Log.', choices: [{ label: 'OK' }] });
     });
 
-  const post = () => {
+  const submit = () => {
     if (isObjectionable(caption)) {
-      return dialog({
-        title: 'Check your wording',
-        message: "That doesn't fit the community rules.",
-        choices: [{ label: 'Edit' }],
-      });
+      return dialog({ title: 'Check your wording', message: "That doesn't fit the community rules.", choices: [{ label: 'Edit' }] });
     }
     void withVideo((video) => {
-      const finished: Post = {
-        id: makeId(),
-        authorId: ME,
-        createdAt: Date.now(),
-        gymId: draft.gymId,
-        grade,
-        color,
-        ...result,
-        styles,
-        video,
-        caption: caption.trim(),
-        music,
-        bumps: [],
-        comments: [],
-      };
+      const changes = { ...climb, video, caption: caption.trim() };
+      if (draft.postId) {
+        dispatch({ type: 'editPost', postId: draft.postId, changes });
+        return nav.close();
+      }
+      const post = { ...changes, id: makeId(), authorId: ME, createdAt: Date.now(), gymId: draft.gymId, bumps: [], comments: [] };
       const { draftId } = draft;
-      dispatch(
-        draft.logged
-          ? { type: 'addPost', post: finished, draftId }
-          : { type: 'postClimb', post: finished, problemId: makeId(), sessionId: makeId(), draftId },
-      );
-      nav.openFeed('friends'); // your own posts always show there
+      dispatch(draft.logged ? { type: 'addPost', post, draftId } : { type: 'postClimb', post, problemId: makeId(), sessionId: makeId(), draftId });
+      // go where the new post shows up
+      if (audience === 'me') nav.openHub('me');
+      else nav.openFeed('friends');
     });
   };
 
-  const musicName = music.kind === 'song' ? `${music.title} · ${music.artist}` : music.kind === 'loop' ? LOOPS[music.id].title : null;
+  const pickAudience = () =>
+    dialog({
+      title: 'Who can see this?',
+      choices: [
+        { label: `Friends · ${plural(friendCount, 'person', 'people')}`, kind: audience === 'friends' ? 'primary' : 'secondary', onClick: () => setAudience('friends') },
+        { label: 'Only me', kind: audience === 'me' ? 'primary' : 'secondary', onClick: () => setAudience('me') },
+      ],
+    });
+
+  const tries = plural(result.attempts, 'try', 'tries').replace(/^\d+ /, '');
 
   return (
-    <div className="absolute inset-0 flex flex-col bg-black">
-      <div className="relative min-h-0 flex-1">
-        {/* off while picking a song, so the two don't play over each other */}
-        {!pickingSong && src && <ClipPlayer src={src} trim={trim} music={music} />}
-        {!clip && <p className="flex size-full items-center justify-center pt-8 text-[13px] text-muted">No clip for this one. It’ll post as text.</p>}
-        <div className="absolute inset-x-0 top-0 bg-linear-to-b from-black/70 to-transparent px-1 pt-safe">
-          <IconButton icon="close" label="Close" onClick={close} />
-        </div>
-      </div>
+    <div className="absolute inset-0 flex flex-col bg-canvas pt-safe">
+      <header className="relative flex min-h-14 shrink-0 items-center justify-center px-14">
+        <h1 className="font-display text-[36px] leading-none">
+          {editing ? 'Edit climb' : 'New climb'}
+          <span className="text-accent">.</span>
+        </h1>
+        <button type="button" aria-label="Close" onClick={close} className="absolute right-2 flex size-11 items-center justify-center active:opacity-60">
+          <Icon name="close" />
+        </button>
+      </header>
 
-      <div className="relative z-10 flex max-h-[66%] flex-col rounded-t-3xl bg-card">
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pt-3 pb-3">
-          <GradeSelector grade={grade} onChange={setGrade} />
-
-          <div className="flex items-center gap-2 px-4">
-            <div role="group" aria-label="Outcome" className="flex flex-1 rounded-full bg-raised">
-              {OUTCOMES.map((o) => (
-                <button key={o} type="button" aria-pressed={o === outcome} onClick={() => setResult(setOutcome(o, result.attempts))} className="min-h-11 flex-1 p-1">
-                  <span
-                    className={`flex h-9 items-center justify-center rounded-full text-sm font-semibold ${
-                      o !== outcome ? 'text-muted' : o === 'Attempt' ? 'bg-chalk text-canvas' : 'bg-send text-on-accent'
-                    }`}
-                  >
-                    {o}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div role="group" aria-label="Attempts" className="flex items-center">
-              <StepButton icon="minus" label="Fewer attempts" disabled={result.attempts <= fewest} onClick={() => setResult({ ...result, attempts: result.attempts - 1 })} />
-              <output aria-label="Attempt count" className="w-6 text-center text-[17px] font-bold tabular-nums">{result.attempts}</output>
-              {/* one more try than a flash is a send, which outcomeOf works out */}
-              <StepButton icon="climb" label="More attempts" disabled={result.attempts >= MAX_ATTEMPTS} onClick={() => setResult({ ...result, attempts: result.attempts + 1 })} />
-            </div>
-          </div>
-
-          <ChipRow label="Hold color">
-            {Object.entries(HOLD_COLORS).map(([name, hex]) => (
-              <Chip key={name} label={name} swatch={hex} selected={name === color} onClick={() => setColor(name === color ? undefined : name)} />
-            ))}
-          </ChipRow>
-          <ChipRow label="Style">
-            {STYLES.map((s) => (
-              <Chip
-                key={s}
-                label={s}
-                selected={styles.includes(s)}
-                onClick={() => setStyles(styles.includes(s) ? styles.filter((x) => x !== s) : [...styles, s])}
-              />
-            ))}
-          </ChipRow>
-
-          <div className="flex items-center px-4">
-            <button
-              type="button"
-              onClick={() => setPickingSong(true)}
-              className="flex min-h-11 min-w-0 items-center gap-2 rounded-full bg-raised py-1 pr-4 pl-2 text-[15px] font-semibold active:opacity-70"
-            >
-              {music.kind === 'song' ? (
-                <img src={music.artworkUrl} alt="" className="size-8 rounded-full object-cover" />
-              ) : (
-                <span className="flex size-8 shrink-0 items-center justify-center text-accent">
-                  <Icon name="music" size={18} />
-                </span>
-              )}
-              <span className="truncate">{musicName ?? '+ Add Music'}</span>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
+        {/* the clip */}
+        <div className="relative mx-auto aspect-4/5 w-[56%] min-w-50 overflow-hidden rounded-3xl border border-white/10 bg-black">
+          {!shown ? (
+            <button type="button" onClick={() => picker.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 bg-card text-[15px] font-semibold text-muted active:opacity-70">
+              <Icon name="gallery" size={28} />
+              Add a clip
             </button>
-            {musicName && (
-              <IconButton
-                icon="close"
-                label="Remove music"
-                className="text-muted"
+          ) : (
+            <>
+              {playing && src ? (
+                <ClipPlayer src={src} trim={trim} music={music} whole />
+              ) : (
+                <>
+                  <ClipThumb video={shown} src={src} whole />
+                  {src === null && clip?.kind === 'ref' && (
+                    <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-[13px] text-muted">This clip is no longer on this device.</p>
+                  )}
+                  {src && (
+                    <button type="button" aria-label="Play clip" onClick={() => setPlaying(true)} className="absolute inset-0 flex items-center justify-center">
+                      <span className="flex size-14 items-center justify-center rounded-full border border-white/20 bg-black/60 pl-0.5 text-white backdrop-blur-md">
+                        <Icon name="play" size={24} filled />
+                      </span>
+                    </button>
+                  )}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent p-3.5 pt-12">
+                    <p className="truncate text-[10px] font-semibold tracking-[0.15em] uppercase">{styles[0] ?? gymName(draft.gymId)}</p>
+                    <p className="font-display text-[28px] leading-tight">{gradeLabel(grade)}</p>
+                    <p className="font-mono text-[10px] text-chalk/75">
+                      {result.attempts} {tries}
+                    </p>
+                  </div>
+                  {src && length && <Pill icon="gallery" label="Cover" onClick={() => openPanel('cover')} className="right-1 bottom-1" />}
+                </>
+              )}
+              {src && length && <Pill icon="edit" label="Edit" name="Edit clip" onClick={() => openPanel('trim')} className="top-1 left-1" />}
+              <Pill icon="close" label="Remove clip" iconOnly onClick={removeClip} className="top-1 right-1" />
+            </>
+          )}
+          <input ref={picker} type="file" accept="video/*" hidden onChange={addClip} />
+        </div>
+
+        {/* the headline numbers */}
+        <div className="-mx-4 pt-3">
+          <GradeSelector grade={grade} onChange={setGrade} />
+        </div>
+        <div role="group" aria-label="Attempts" className="flex items-center justify-center gap-1 text-muted">
+          <Step icon="minus" label="Fewer attempts" disabled={result.attempts <= fewest} onClick={() => setResult({ ...result, attempts: result.attempts - 1 })} />
+          <p className="min-w-44 text-center font-mono text-[14px] uppercase">
+            {OUTCOME_WORDS[outcome]} – <output aria-label="Attempt count">{result.attempts}</output> {tries}
+          </p>
+          {/* one more try than a flash is a send, which outcomeOf works out */}
+          <Step icon="climb" label="More attempts" disabled={result.attempts >= MAX_ATTEMPTS} onClick={() => setResult({ ...result, attempts: result.attempts + 1 })} />
+        </div>
+
+        {/* everything else */}
+        <div className="mt-3 flex flex-col divide-y divide-line/70 rounded-3xl border border-line/70 bg-card px-4">
+          <TagRow icon="check" label="Outcome">
+            {OUTCOMES.map((o) => (
+              <Tag key={o} label={o} on={o === outcome} onClick={() => setResult(setOutcome(o, result.attempts))} />
+            ))}
+          </TagRow>
+          <TagRow icon="tag" label="Style" scrolls>
+            {STYLES.map((s) => (
+              <Tag key={s} label={s} on={styles.includes(s)} onClick={() => setStyles(styles.includes(s) ? styles.filter((x) => x !== s) : [...styles, s])} />
+            ))}
+          </TagRow>
+          <TagRow icon="hold" label="Hold color" scrolls>
+            {Object.entries(HOLD_COLORS).map(([name, hex]) => (
+              <Tag key={name} label={name} dot={hex} on={name === color} onClick={() => setColor(name === color ? undefined : name)} />
+            ))}
+          </TagRow>
+          <label className="flex min-h-14 items-center gap-3.5">
+            <Icon name="feed" className="text-muted" />
+            <input
+              className="min-h-11 min-w-0 flex-1 bg-transparent text-base outline-offset-4"
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Add a caption"
+              maxLength={140}
+              aria-label="Caption"
+            />
+          </label>
+          <div className="flex min-h-14 items-center">
+            <button type="button" onClick={() => openPanel('song')} className="flex min-h-14 min-w-0 flex-1 items-center gap-3.5 text-left active:opacity-70">
+              {music.kind === 'song' ? (
+                <img src={music.artworkUrl} alt="" className="-mx-0.5 size-[26px] shrink-0 rounded-md object-cover" />
+              ) : (
+                <Icon name="music" className="text-muted" />
+              )}
+              {music.kind === 'none' || music.kind === 'tag' ? (
+                <>
+                  <span className="min-w-0 flex-1 truncate text-base text-muted">{music.kind === 'tag' ? music.title : 'Add music'}</span>
+                  <Icon name="next" size={18} className="text-muted" />
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 truncate text-base">{music.kind === 'song' ? music.title : LOOPS[music.id].title}</span>
+                  <span className="max-w-[35%] truncate text-[13px] text-muted">{music.kind === 'song' ? music.artist : 'Topout'}</span>
+                </>
+              )}
+            </button>
+            {(music.kind === 'song' || music.kind === 'loop') && (
+              <button
+                type="button"
+                aria-label="Remove music"
                 onClick={() => {
                   setMusic({ kind: 'none' });
                   setSong(null);
                 }}
-              />
+                className="-mr-3 flex size-11 items-center justify-center text-muted active:opacity-60"
+              >
+                <Icon name="close" size={18} />
+              </button>
             )}
           </div>
-
-          <input
-            className="mx-4 min-h-11 shrink-0 rounded-lg bg-raised px-3 text-base"
-            value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-            placeholder="Add a caption"
-            maxLength={140}
-            aria-label="Caption"
-          />
+          <button type="button" onClick={() => openPanel('tag')} className="flex min-h-14 items-center gap-3.5 text-left active:opacity-70">
+            <Icon name="me" className="text-muted" />
+            <span className={`min-w-0 flex-1 truncate text-base ${tagged.length === 0 ? 'text-muted' : ''}`}>
+              {tagged.length === 0 ? 'Tag people' : `With ${tagged.map(climberName).join(', ')}`}
+            </span>
+            <Icon name="next" size={18} className="text-muted" />
+          </button>
         </div>
-        <footer className="flex flex-col gap-1 border-t border-line px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)]">
-          <div className="flex gap-2">
-            <Button disabled={saving} onClick={saveDraft}>
-              Save Draft
-            </Button>
-            <Button kind="primary" className="flex-1" disabled={saving} onClick={post}>
-              Post Send
-            </Button>
-          </div>
-          <p className="text-center text-[13px] text-muted">Posting to {gymName(draft.gymId)}</p>
-        </footer>
       </div>
 
-      {pickingSong && (
+      <footer className="flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+        <div className="flex justify-center gap-2">
+          <button type="button" onClick={pickAudience} className="flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold active:opacity-70">
+            <Icon name={audience === 'me' ? 'me' : 'friends'} size={18} className="text-muted" />
+            {audience === 'me' ? 'Only me' : `Friends · ${plural(friendCount, 'person', 'people')}`}
+            <Icon name="down" size={16} className="text-muted" />
+          </button>
+          {!editing && (
+            <button type="button" disabled={busy} onClick={saveDraft} className="min-h-11 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold active:opacity-70 disabled:opacity-40">
+              Save Draft
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={submit}
+          className="flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-chalk text-[17px] font-bold text-canvas active:opacity-80 disabled:opacity-40"
+        >
+          <Icon name="check" size={20} />
+          {editing ? 'Save changes' : 'Post Send'}
+        </button>
+      </footer>
+
+      {panel === 'trim' && src && (
+        <TrimSheet
+          key={length}
+          src={src}
+          seconds={length ?? 0}
+          trim={trim ?? { startSec: 0, endSec: length ?? 0 }}
+          onClose={() => setPanel(null)}
+          onDone={(next) => {
+            const cuts = length && next.endSec - next.startSec < length - 0.1;
+            setTrim(cuts ? next : undefined);
+            // a cover from a part that's now cut off no longer makes sense
+            if (coverSec !== undefined && (coverSec < next.startSec || coverSec > next.endSec)) setCoverSec(undefined);
+            setPanel(null);
+          }}
+        />
+      )}
+      {panel === 'cover' && src && length && (
+        <CoverSheet
+          src={src}
+          range={trim ?? { startSec: 0, endSec: length }}
+          coverSec={coverSec ?? trim?.startSec ?? 0}
+          onClose={() => setPanel(null)}
+          onDone={(next) => {
+            setCoverSec(next);
+            setPanel(null);
+          }}
+        />
+      )}
+      {panel === 'tag' && <TagSheet tagged={tagged} onChange={setTagged} onClose={() => setPanel(null)} />}
+      {panel === 'song' && (
         <SongPicker
           picked={song}
-          onClose={() => setPickingSong(false)}
+          onClose={() => setPanel(null)}
           onPick={(nextMusic, nextSong) => {
             setMusic(nextMusic);
             setSong(nextSong);
-            setPickingSong(false);
+            setPanel(null);
           }}
         />
       )}
@@ -260,18 +395,71 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   );
 }
 
-function ChipRow({ label, children }: { label: string; children: ReactNode }) {
+/** A small glass button on the clip, with a 44px tap area around it. */
+function Pill({ icon, label, name = label, iconOnly, onClick, className }: { icon: IconName; label: string; name?: string; iconOnly?: boolean; onClick: () => void; className: string }) {
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
-      {children}
+    <button type="button" aria-label={name} onClick={onClick} className={`absolute z-10 flex size-auto min-h-11 min-w-11 items-center justify-center p-1.5 active:opacity-70 ${className}`}>
+      <span className={`flex h-8 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-black/60 text-[13px] font-semibold text-white backdrop-blur-md ${iconOnly ? 'w-8' : 'px-3'}`}>
+        <Icon name={icon} size={14} />
+        {!iconOnly && label}
+      </span>
+    </button>
+  );
+}
+
+function Step({ icon, label, disabled, onClick }: { icon: 'minus' | 'climb'; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex size-11 items-center justify-center active:opacity-60 disabled:opacity-30">
+      <Icon name={icon} size={18} />
+    </button>
+  );
+}
+
+/** A row of choices. `scrolls`: more than fit, so fade the edge and offer a button to move along. */
+function TagRow({ icon, label, scrolls, children }: { icon: IconName; label: string; scrolls?: boolean; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  return (
+    <div className="flex min-h-14 items-center gap-3.5">
+      <Icon name={icon} className="text-muted" />
+      <div
+        ref={row}
+        role="group"
+        aria-label={label}
+        className={`flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none] ${scrolls ? 'mask-r-from-85% pr-8' : ''}`}
+      >
+        {children}
+      </div>
+      {scrolls && (
+        <button
+          type="button"
+          aria-label={`More: ${label}`}
+          onClick={() => {
+            const el = row.current;
+            if (!el) return;
+            const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+            el.scrollTo({ left: atEnd ? 0 : el.scrollLeft + el.clientWidth * 0.7, behavior: 'smooth' });
+          }}
+          className="-mr-3 flex size-11 shrink-0 items-center justify-center text-muted active:opacity-60"
+        >
+          <Icon name="next" size={18} />
+        </button>
+      )}
     </div>
   );
 }
 
-function StepButton({ icon, label, disabled, onClick }: { icon: 'minus' | 'climb'; label: string; disabled: boolean; onClick: () => void }) {
+function Tag({ label, on, dot, onClick }: { label: string; on: boolean; dot?: string; onClick: () => void }) {
   return (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex size-11 items-center justify-center active:opacity-60 disabled:opacity-30">
-      <Icon name={icon} size={18} />
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[14px] font-semibold active:opacity-70 ${
+        on ? 'border-accent bg-accent/20 text-chalk' : 'border-line bg-raised/50 text-muted'
+      }`}
+    >
+      {dot && <span className="size-2.5 rounded-full" style={{ background: dot }} />}
+      {label}
     </button>
   );
 }

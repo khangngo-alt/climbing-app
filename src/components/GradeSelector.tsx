@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 
 import { gradeLabel, GRADES } from '../lib/logic';
 
-const WIDTH = 64;
+const WIDTH = 104;
 
 /** Swipe or tap to pick a grade; whichever lands in the middle is chosen. */
 export function GradeSelector({ grade, onChange }: { grade: number; onChange: (grade: number) => void }) {
@@ -51,8 +51,8 @@ export function GradeSelector({ grade, onChange }: { grade: number; onChange: (g
           aria-pressed={g === grade}
           onClick={() => pick(i)}
           style={{ width: WIDTH }}
-          className={`flex h-13 shrink-0 snap-center items-center justify-center font-extrabold tabular-nums ${
-            g === grade ? 'text-[26px] text-accent' : 'text-[17px] text-muted'
+          className={`flex h-18 shrink-0 snap-center items-center justify-center font-display leading-none ${
+            g === grade ? 'text-[64px] text-chalk' : 'text-[30px] text-muted/60'
           }`}
         >
           {gradeLabel(g)}

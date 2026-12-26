@@ -3,7 +3,7 @@
 
   npm run build
   python3 scripts/e2e.py            # needs: pip install playwright, and Google Chrome
-  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social or drafts
+  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts or edit
 
 The flows don't depend on each other, so by default they run at the same time.
 Apple's song search is faked, so this works offline and never hits their limits.
@@ -287,8 +287,9 @@ def sessions(app, **_):
     expect(app.button("Green")).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_label("Attempt count")).to_have_text("3")
     page.get_by_label("Caption").fill("Stuck it after three tries")
-    app.tap("+ Add Music")
+    app.tap("Add music")
     page.get_by_role("button", name="Send Train").click()
+    app.tap("Play clip")
     assert app.playing() == BOTH
     app.tap("Post Send")
     app.see("Stuck it after three tries")
@@ -380,7 +381,7 @@ def capture(app, **_):
     step("upload from the gallery and trim")
 
     app.tap("Next")
-    page.get_by_role("group", name="Grade").evaluate("el => el.scrollTo({left: 8 * 64, behavior: 'instant'})")
+    page.get_by_role("group", name="Grade").evaluate("el => el.scrollTo({left: 8 * 104, behavior: 'instant'})")
     expect(app.button("V7")).to_have_attribute("aria-pressed", "true")  # swiping picks a grade
     app.tap("VB")
     expect(app.button("VB")).to_have_attribute("aria-pressed", "true")
@@ -434,7 +435,7 @@ def music(app, launch, **_):
 
     def to_song(app):
         app.tab("New climb")
-        app.tap("Use demo clip", "Next", "+ Add Music")
+        app.tap("Use demo clip", "Next", "Add music")
 
     to_song(app)
     search = app.page.get_by_label("Search songs")
@@ -460,8 +461,10 @@ def music(app, launch, **_):
     app.tap("Pause preview")
     assert app.playing() == []
     app.tap("Use this song")
+    assert app.playing() == [], "nothing plays until you ask"
+    app.tap("Play clip")
     assert app.playing() == BOTH
-    app.button("Summit Song · The Crimps").click()  # reopens where you left it
+    app.button("Summit Song The Crimps").click()  # reopens where you left it
     app.see("0:45 to 1:00")
     app.tap("Use this song")
     page.get_by_label("Caption").fill("With a song")
@@ -636,7 +639,7 @@ def drafts(app, **_):
     app.tab("New climb")
     expect(page.get_by_text("Drafts")).to_have_count(0)
     app.upload(str(ROOT / "public" / "demo" / "slab.mp4"))
-    app.tap("Next", "V6", "Flash", "Crimpy", "+ Add Music")
+    app.tap("Next", "V6", "Flash", "Crimpy", "Add music")
     page.get_by_label("Search songs").fill("summit")
     page.get_by_role("button", name="Summit Song").click()
     page.get_by_role("slider", name="Song start").fill("50")
@@ -656,9 +659,10 @@ def drafts(app, **_):
     expect(app.button("V6")).to_have_attribute("aria-pressed", "true")
     expect(app.button("Crimpy")).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_label("Caption")).to_have_value("Later")
+    app.tap("Play clip")
     assert app.playing() == BOTH, "the saved clip and song should come back"
     assert app.videos()[0]["width"] > 0
-    app.button("Summit Song · The Crimps").click()
+    app.button("Summit Song The Crimps").click()
     app.see("0:50 to 1:20")
     app.tap("Use this song", "Close")  # nothing changed, so nothing to ask
     expect(page.get_by_role("dialog")).to_have_count(0)
@@ -686,6 +690,70 @@ def drafts(app, **_):
     app.see("No drafts")
     assert app.saved()["drafts"] == []
     step("delete a draft")
+
+
+@flow
+def edit(app, **_):
+    page = app.page
+    app.onboard()
+    app.tab("New climb")
+    app.tap("Use demo clip", "Next", "Remove clip")
+    page.get_by_role("dialog").get_by_role("button", name="Remove clip").click()
+    with page.expect_file_chooser() as chooser:
+        app.tap("Add a clip")
+    chooser.value.set_files(long_clip())
+    app.tap("Edit clip")
+    expect(page.get_by_role("slider", name="Clip end")).to_have_attribute("aria-valuenow", "30")  # starts within the limit
+    page.get_by_role("slider", name="Clip end").press("ArrowLeft")
+    app.shot("edit-trim")
+    app.tap("Done", "Cover")
+    page.get_by_role("slider", name="Cover moment").fill("12")
+    app.shot("edit-cover")
+    app.tap("Use this cover", "Tag people", "Tag Maya R.", "Tag Dev P.", "Untag Dev P.", "Done")
+    app.see("With Maya R.")
+    app.tap("More: Hold color", "V6")
+    page.get_by_label("Caption").fill("First version")
+    app.shot("edit-new")
+    app.tap("Friends · 3 people", "Only me", "Post Send")
+    app.see("Only you")  # lands on the profile, where private posts show
+    video = app.saved()["posts"][0]["video"]
+    assert video["coverSec"] == 12 and abs(video["trim"]["endSec"] - 29) < 0.6, video
+    app.tab("Feed tab")
+    app.see("Finally stuck the last move")
+    expect(page.get_by_text("First version")).to_have_count(0)
+    step("swap, trim, cover, tag, post privately")
+
+    def reopen():
+        app.tab("Me tab")
+        app.tab("Me")
+        app.tap("Options for Khang's post", "Edit post")
+        app.see("Edit climb")
+
+    reopen()
+    expect(app.button("Save Draft")).to_have_count(0)
+    app.tap("Close")  # nothing changed, so nothing to ask
+    reopen()
+    app.tap("V8", "Close")
+    app.see("Save your changes?")
+    app.tap("Discard changes")
+    assert app.saved()["posts"][0]["grade"] == 6
+    reopen()
+    app.tap("V8", "Flash", "Only me", "Friends · 3 people")
+    page.get_by_label("Caption").fill("Second version")
+    app.shot("edit-post")
+    app.tap("Save changes")
+    app.see("Second version")
+    app.see("With Maya R.")
+    expect(page.get_by_label("Highest V-Level: V8")).to_be_visible()  # the log follows
+    app.tab("Log")
+    expect(page.get_by_label("Flashes: 1")).to_be_visible()
+    app.tab("Feed tab")
+    app.see("Second version")
+    page.reload()
+    app.see("Second version")
+    app.playing()
+    assert app.videos()[0]["width"] > 0, "the clip must survive editing"
+    step("edit a post, discard, save, log follows")
 
 
 def run(name):

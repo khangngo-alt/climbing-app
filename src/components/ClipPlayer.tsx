@@ -9,7 +9,20 @@ import { MusicBadge } from './MusicBadge';
  * Plays one clip on repeat, with optional music. Tap to pause. Music always replaces
  * the clip's own sound. `quiet`: start without the clip's sound, and offer a button for it.
  */
-export function ClipPlayer({ src, trim, music, quiet = false }: { src: string; trim?: Trim; music: Music; quiet?: boolean }) {
+export function ClipPlayer({
+  src,
+  trim,
+  music,
+  quiet = false,
+  whole = false,
+}: {
+  src: string;
+  trim?: Trim;
+  music: Music;
+  quiet?: boolean;
+  /** show the whole picture, with bars if needed, instead of filling the box */
+  whole?: boolean;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const sound = useRef<MusicHandle | null>(null);
   const [paused, setPaused] = useState(false);
@@ -100,7 +113,7 @@ export function ClipPlayer({ src, trim, music, quiet = false }: { src: string; t
             toStart();
             playVideo();
           }}
-          className="size-full object-cover"
+          className={`size-full ${whole ? 'object-contain' : 'object-cover'}`}
         />
         {paused && (
           <span className="absolute inset-0 flex items-center justify-center text-white">

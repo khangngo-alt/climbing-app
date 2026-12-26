@@ -5,7 +5,10 @@ export type DemoClipId = 'slab' | 'cave' | 'arete';
 export type LoopId = 'warm-up' | 'send-train' | 'slab-flow';
 
 /** A video is either one that ships with the app (demo) or a file saved on this phone. */
-export type VideoRef = ({ kind: 'demo'; id: DemoClipId } | { kind: 'saved'; name: string }) & { trim?: Trim };
+export type VideoRef = ({ kind: 'demo'; id: DemoClipId } | { kind: 'saved'; name: string }) & {
+  trim?: Trim;
+  coverSec?: number; // the moment shown before the clip plays
+};
 
 /** The part of a clip to play. The file itself is never cut. */
 export type Trim = { startSec: number; endSec: number };
@@ -29,6 +32,8 @@ export type Music =
   | { kind: 'tag'; title: string }; // just the song's name; we don't have the right to play it
 
 export type ClimbStyle = 'Slab' | 'Overhang' | 'Cave' | 'Dyno' | 'Crimpy' | 'Slopers';
+
+export type Audience = 'friends' | 'me';
 
 export type Attempt = {
   id: string;
@@ -64,6 +69,9 @@ export type Post = {
   attempts: number;
   sent: boolean; // sent in one attempt = flash
   styles?: ClimbStyle[];
+  taggedIds?: string[]; // climbers who were there
+  audience?: Audience; // friends, unless it says otherwise
+  problemId?: string; // the log entry made along with this post
   caption: string;
   music: Music;
   video?: VideoRef;
@@ -100,6 +108,8 @@ export type SavedDraft = {
   songLengthSec?: number; // so the song picker can reopen where you left it
   caption: string;
   gymId: string;
+  taggedIds?: string[];
+  audience?: Audience;
   logged: boolean; // its attempts are already in the log
 };
 

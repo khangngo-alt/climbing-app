@@ -65,7 +65,7 @@ export function FeedScreen() {
 function Friends() {
   const { state } = useStore();
   const { open } = useNav();
-  const posts = visiblePosts(state, null).filter((p) => p.authorId === ME || state.friendIds.includes(p.authorId));
+  const posts = visiblePosts(state, null).filter((p) => (p.authorId === ME && p.audience !== 'me') || state.friendIds.includes(p.authorId));
 
   const list = useActivePost(posts.map((p) => p.id).join());
 

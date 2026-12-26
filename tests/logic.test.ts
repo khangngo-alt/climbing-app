@@ -363,3 +363,29 @@ test('accounts from before usernames, friends and drafts are upgraded', () => {
   assert.deepEqual(parseState(JSON.stringify(lonely), climbers), lonely);
   assert.deepEqual(crewAt('elm', climbers), ['jules']);
 });
+
+test('editing a post updates its log entry too', () => {
+  const old = { kind: 'saved' as const, name: 'old.mp4' };
+  const fresh = { kind: 'saved' as const, name: 'new.mp4', coverSec: 3 };
+  const changes = { grade: 7, color: 'Red', sent: true, attempts: 4, styles: [], video: fresh, caption: 'hi', music: { kind: 'none' as const } };
+  const before = run([{ type: 'postClimb', post: { ...post('x', 'me'), video: old }, problemId: 'p', sessionId: 's' }]);
+  const s = run([{ type: 'toggleBump', postId: 'x' }, { type: 'editPost', postId: 'x', changes }], before);
+  assert.equal(s.posts[0].caption, 'hi');
+  assert.deepEqual(s.posts[0].bumps, ['me']); // reactions stay
+  const problem = s.sessions[0].problems[0];
+  assert.deepEqual([problem.grade, problem.color, problem.attempts.length, triesToSend(problem)], [7, 'Red', 4, 4]);
+  assert.deepEqual([...referencedVideos(s)], ['new.mp4']); // the replaced clip can be deleted
+
+  assert.equal(run([{ type: 'editPost', postId: 'gone', changes }], before), before);
+});
+
+test('editing a post never drops attempts logged since', () => {
+  let s = run([
+    { type: 'startSession', id: 'live', gymId: 'harbor', at: 1 },
+    { type: 'postClimb', post: post('x', 'me'), problemId: 'p', sessionId: 's' },
+    { type: 'addAttempt', problemId: 'p', attempt: newAttempt(false) },
+  ]);
+  s = run([{ type: 'editPost', postId: 'x', changes: { ...post('x', 'me'), grade: 8, attempts: 9 } }], s);
+  assert.equal(s.sessions[0].problems[0].attempts.length, 2);
+  assert.equal(s.sessions[0].problems[0].grade, 8);
+});

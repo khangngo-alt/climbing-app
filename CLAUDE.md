@@ -18,7 +18,7 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
     npm run build && python3 scripts/e2e.py
     URL=http://localhost:5173/ python3 scripts/e2e.py   # against a running dev server
 
-There is no linter. The e2e script tests `dist/`, so rebuild first. It runs six independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's search, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
+There is no linter. The e2e script tests `dist/`, so rebuild first. It runs seven independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's search, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
 
 `npm run ios` (build, `cap sync`, open Xcode) only works after the one-time Capacitor setup in README.md; the Capacitor packages and `ios/` folder are not in the repo.
 
@@ -33,6 +33,8 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It runs six 
 **Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, comments, watch, editProfile, or a bottom `sheet`/`group`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
 **Social features are local.** There is no server: friends, groups and invite codes live in `AppState`, and other climbers and public groups are samples in `src/data/seed.ts`. Friends shows posts from `friendIds` plus the user's own. The leaderboard mixes the user's real count with sample ones. Username uniqueness is checked against sample climbers only. UI copy says so; keep it honest. The Gyms page, notifications and messages are placeholders.
+
+**Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
 
 **Drafts.** `state.drafts` holds unposted climbs, and `referencedVideos` counts their clips. Posting a draft passes `draftId` to `postClimb`/`addPost`, so the draft goes in the same step the post appears; doing it in two steps could delete the clip.
 
@@ -50,6 +52,7 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It runs six 
 - Colors are Tailwind theme tokens defined in `src/index.css` (`bg-card`, `text-muted`, `border-line`).
 - The e2e script finds elements by visible text and `aria-label`, so changing UI copy or labels means updating `scripts/e2e.py`.
 - Apple's Search API terms bar syncing song previews with video. This is a prototype-only choice; see README before any release.
+- `font-display` (Instrument Serif, bundled through `@fontsource`) is used only on the climb details screen.
 - Every page's top uses the `pt-safe` utility, and tab pages end with `pb-nav` to clear the floating bar (both in `src/index.css`).
 - Use `useDialog` (`src/components/Dialog.tsx`) for alerts and confirmations.
 - The app has never been run on a real iPhone; desktop Chrome passing says nothing about camera, recording or playback there.
