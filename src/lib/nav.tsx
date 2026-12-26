@@ -4,8 +4,11 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 
 import type { VideoRef } from '../types';
 
-export type Tab = 'feed' | 'gym' | 'climb' | 'log' | 'me';
-export type FeedScope = 'gym' | 'all';
+export type Tab = 'feed' | 'climb' | 'me';
+/** The pages inside the Me tab. */
+export type HubSection = 'log' | 'gym' | 'me';
+/** The pages inside the feed. */
+export type FeedTab = 'friends' | 'groups' | 'gyms';
 
 export type Draft = {
   video?: VideoRef;
@@ -25,11 +28,16 @@ export type Overlay =
 type Nav = {
   tab: Tab;
   goTo: (tab: Tab) => void;
+  /** which page the Me tab shows; remembered while you visit other tabs */
+  hubSection: HubSection;
+  /** go to the Me tab, on this page */
+  openHub: (section: HubSection) => void;
   overlay: Overlay | null;
   open: (overlay: Overlay) => void;
   close: () => void;
-  feedScope: FeedScope;
-  setFeedScope: (scope: FeedScope) => void;
+  feedTab: FeedTab;
+  /** go to the feed, on this page */
+  openFeed: (page: FeedTab) => void;
   /** id of the one clip currently playing */
   activeClip: string | null;
   setActiveClip: (id: string | null) => void;
@@ -39,16 +47,24 @@ const NavContext = createContext<Nav | null>(null);
 
 export function NavProvider({ initialTab, children }: { initialTab: Tab; children: ReactNode }) {
   const [tab, setTab] = useState<Tab>(initialTab);
+  const [hubSection, setHubSection] = useState<HubSection>('log');
   const [overlay, setOverlay] = useState<Overlay | null>(null);
-  const [feedScope, setFeedScope] = useState<FeedScope>('gym');
+  const [feedTab, setFeedTab] = useState<FeedTab>('friends');
   const [activeClip, setActiveClip] = useState<string | null>(null);
+
+  const goTo = (next: Tab) => {
+    setActiveClip(null);
+    setOverlay(null);
+    setTab(next);
+  };
 
   const nav: Nav = {
     tab,
-    goTo: (next) => {
-      setActiveClip(null);
-      setOverlay(null);
-      setTab(next);
+    goTo,
+    hubSection,
+    openHub: (section) => {
+      setHubSection(section);
+      goTo('me');
     },
     overlay,
     open: (next) => {
@@ -56,8 +72,11 @@ export function NavProvider({ initialTab, children }: { initialTab: Tab; childre
       setOverlay(next);
     },
     close: () => setOverlay(null),
-    feedScope,
-    setFeedScope,
+    feedTab,
+    openFeed: (page) => {
+      setFeedTab(page);
+      goTo('feed');
+    },
     activeClip,
     setActiveClip,
   };

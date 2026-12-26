@@ -30,7 +30,9 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It is one se
 
 **Video.** State holds only a `VideoRef`: a bundled demo clip or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `referencedVideos`, or its clip can be deleted while still in use.
 
-**Navigation.** No router. `src/lib/nav.tsx` holds the current tab plus at most one overlay (record, compose, comments, watch), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (record, compose, comments, watch), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+
+**Feed pages.** There is no friends list yet: Friends shows posts from the user's home gym plus their own posts from any gym (filtered in `FeedScreen`). Groups, Gyms, notifications and messages are placeholders.
 
 **Recording flow.** `ClimbScreen` → `RecorderScreen` (countdown, `CameraPanel`, review) → `saveVideo` → `addAttempt` → if sent, optionally `ComposeScreen` with a `Draft` → `addPost`.
 

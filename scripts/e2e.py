@@ -71,6 +71,9 @@ with sync_playwright() as p:
     def tab(name):
         page.get_by_role("tab", name=f"{name} tab").click()
 
+    def section(name):
+        page.get_by_role("tab", name=name, exact=True).click()
+
     def see(text_or_regex):
         expect(page.get_by_text(text_or_regex).first).to_be_visible()
 
@@ -91,7 +94,27 @@ with sync_playwright() as p:
     button("Start climbing").click()
     see("Finally stuck the last move")
     shot("02-feed")
+    bar = page.get_by_role("tablist", name="Main").get_by_role("tab")
+    expect(bar).to_have_text(["", "", ""])  # icons only
     step("onboarding")
+
+    expect(page.get_by_role("tab", name="Friends", exact=True)).to_have_attribute("aria-selected", "true")
+    for name, title in (("Notifications", "No new notifications"), ("Messages", "Messages coming soon")):
+        button(name).click()
+        see(title)
+        button("OK").click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+    button("Play clip").first.click()
+    assert sorted(playing()) == ["AUDIO", "VIDEO"]
+    section("Groups")
+    see("No groups yet")
+    assert playing() == [], "switching feed pages must stop sound"
+    section("Gyms")
+    see("Local Gym Directory")
+    section("Friends")
+    see("Finally stuck the last move")
+    assert playing() == [], "a stopped clip must not restart by itself"
+    step("header buttons, feed pages")
 
     button("Play clip").first.click()
     assert sorted(playing()) == ["AUDIO", "VIDEO"], f"clip + music should play, got {playing()}"
@@ -99,7 +122,7 @@ with sync_playwright() as p:
     assert playing() == [], f"pause should stop both, got {playing()}"
     button("Play").click()
     assert sorted(playing()) == ["AUDIO", "VIDEO"]
-    tab("Log")
+    tab("Me")
     assert playing() == [], "changing tabs must stop sound"
     tab("Feed")
     step("play, pause, music stops when you leave")
@@ -126,10 +149,17 @@ with sync_playwright() as p:
     see("Post hidden")
     button("OK").click()
     expect(page.get_by_text("Cave project")).to_have_count(0)
-    button("All gyms").click()
+    tab("Me")
+    section("Gym")
+    button("Mystic Wall").click()
+    button("See what this gym is sending").click()
+    see("First V2")
     button("Options for Sam T.'s post").click()
     button("Block Sam T.").click()
     expect(page.get_by_text("First V2")).to_have_count(0)
+    see("Nothing here yet")
+    tab("Me")
+    button("Harbor Boulders").click()
     step("report and block")
 
     tab("Climb")
@@ -224,6 +254,11 @@ with sync_playwright() as p:
     button("Close").click()
     assert playing() == []
     shot("07-log")
+    section("Me")
+    button("Play clip").first.click()
+    assert "VIDEO" in playing()
+    section("Log")
+    assert playing() == [], "switching pages in the hub must stop sound"
     step("end session, stats, history playback")
 
     tab("Climb")
@@ -234,16 +269,20 @@ with sync_playwright() as p:
     button("OK").click()
     step("an empty session is discarded")
 
-    tab("Gym")
+    tab("Me")
+    section("Gym")
     see("Khang (you)")
     shot("08-gym")
     button("Elm Street Climbing").click()
     see("Jules K.")
     button("See what this gym is sending").click()
     see("Flashed the new arete set")
-    step("switch gyms")
-
+    see("Stuck it after three tries")  # your own posts show whatever your home gym is
     tab("Me")
+    expect(page.get_by_role("tab", name="Gym", exact=True)).to_have_attribute("aria-selected", "true")
+    step("switch gyms, hub remembers its page")
+
+    section("Me")
     see("Stuck it after three tries")
     see("Blocked climbers")
     button("Unblock Sam T.").click()

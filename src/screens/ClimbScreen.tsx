@@ -76,7 +76,7 @@ function ActiveSession({ session }: { session: Session }) {
               dialog({ title: 'Nothing logged', message: 'So nothing was saved.', choices: [{ label: 'OK' }] });
               return;
             }
-            nav.goTo('log');
+            nav.openHub('log');
             dialog({
               title: 'Session saved',
               message: `${plural(stats.attempts, 'attempt')}, ${plural(stats.sends, 'send')} on ${plural(stats.problems, 'problem')}.`,

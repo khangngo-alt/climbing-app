@@ -1,31 +1,91 @@
+// The front page: climbs from your crew, with room for groups and a gym directory.
+import { IconButton } from '../components/Button';
 import { Card } from '../components/Card';
-import { Chip } from '../components/Chip';
+import { useDialog } from '../components/Dialog';
 import { PostCard } from '../components/PostCard';
-import { Screen } from '../components/Screen';
-import { visiblePosts } from '../lib/logic';
-import { useNav } from '../lib/nav';
+import { SegmentedTabs } from '../components/SegmentedTabs';
+import { ME, visiblePosts } from '../lib/logic';
+import { useNav, type FeedTab } from '../lib/nav';
 import { useStore } from '../lib/store';
 
+const TABS: { id: FeedTab; label: string }[] = [
+  { id: 'friends', label: 'Friends' },
+  { id: 'groups', label: 'Groups' },
+  { id: 'gyms', label: 'Gyms' },
+];
+
 export function FeedScreen() {
-  const { state } = useStore();
-  const { feedScope, setFeedScope } = useNav();
-  const posts = visiblePosts(state, feedScope === 'gym' ? (state.profile?.gymId ?? null) : null);
+  const { feedTab, openFeed } = useNav();
+  const dialog = useDialog();
 
   return (
-    <Screen title="Feed">
-      <div className="flex gap-2">
-        <Chip label="My gym" selected={feedScope === 'gym'} onClick={() => setFeedScope('gym')} />
-        <Chip label="All gyms" selected={feedScope === 'all'} onClick={() => setFeedScope('all')} />
-      </div>
+    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]">
+      <header className="flex items-center justify-between pt-1.5 pr-2 pb-2 pl-4">
+        <h1 className="text-[30px] leading-none font-black tracking-tighter italic">Topout</h1>
+        <div className="flex">
+          <IconButton
+            icon="bell"
+            label="Notifications"
+            onClick={() =>
+              dialog({
+                title: 'No new notifications',
+                message: 'Fist bumps and comments on your climbs will show up here.',
+                choices: [{ label: 'OK' }],
+              })
+            }
+          />
+          <IconButton
+            icon="send"
+            label="Messages"
+            onClick={() =>
+              dialog({
+                title: 'Messages coming soon',
+                message: 'You’ll be able to swap beta with friends here.',
+                choices: [{ label: 'OK' }],
+              })
+            }
+          />
+        </div>
+      </header>
+
+      <SegmentedTabs label="Feed" tabs={TABS} selected={feedTab} onSelect={openFeed}>
+        {feedTab === 'friends' && <Friends />}
+        {feedTab === 'groups' && (
+          <Placeholder title="No groups yet" message="Climbs from your groups and shared sessions will show up here." />
+        )}
+        {feedTab === 'gyms' && (
+          <Placeholder title="Local Gym Directory" message="Coming soon: find other climbing gyms near you." />
+        )}
+      </SegmentedTabs>
+    </div>
+  );
+}
+
+/** Until there's a real friends list: everyone at your home gym, plus your own posts from anywhere. */
+function Friends() {
+  const { state } = useStore();
+  const posts = visiblePosts(state, null).filter((p) => p.authorId === ME || p.gymId === state.profile?.gymId);
+
+  return (
+    <>
       <p className="text-[13px] text-muted">Other climbers here are sample data until the app has accounts.</p>
       {posts.length === 0 ? (
         <Card>
           <h2 className="text-[17px] font-bold">Nothing here yet</h2>
-          <p className="text-[13px] text-muted">Start a session on the Climb tab and share your first clip.</p>
+          <p className="text-[13px] text-muted">Tap + to start a session and share your first clip.</p>
         </Card>
       ) : (
         posts.map((post) => <PostCard key={post.id} post={post} />)
       )}
-    </Screen>
+    </>
+  );
+}
+
+function Placeholder({ title, message }: { title: string; message: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 px-6 py-20 text-center">
+      <h2 className="text-[17px] font-bold">{title}</h2>
+      <p className="text-[15px] text-muted">{message}</p>
+    </div>
   );
 }

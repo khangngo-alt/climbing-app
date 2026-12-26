@@ -1,16 +1,15 @@
 import { useState, type FormEvent } from 'react';
 
-import { Button } from '../components/Button';
-import { Card } from '../components/Card';
-import { useDialog } from '../components/Dialog';
-import { PostCard } from '../components/PostCard';
-import { Screen } from '../components/Screen';
-import { RULES, SUPPORT_EMAIL } from '../data/rules';
-import { climberName } from '../data/seed';
-import { isObjectionable, ME } from '../lib/logic';
-import { useStore } from '../lib/store';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { useDialog } from '../../components/Dialog';
+import { PostCard } from '../../components/PostCard';
+import { RULES, SUPPORT_EMAIL } from '../../data/rules';
+import { climberName } from '../../data/seed';
+import { isObjectionable, ME } from '../../lib/logic';
+import { useStore } from '../../lib/store';
 
-export function ProfileScreen() {
+export function MeSection() {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const profile = state.profile!;
@@ -36,7 +35,7 @@ export function ProfileScreen() {
     });
 
   return (
-    <Screen title="Me">
+    <>
       <Card>
         <h2 className="text-[17px] font-bold">Name</h2>
         <form onSubmit={saveName} className="flex gap-2">
@@ -85,6 +84,6 @@ export function ProfileScreen() {
       <Button kind="danger" onClick={erase}>
         Delete all my data
       </Button>
-    </Screen>
+    </>
   );
 }

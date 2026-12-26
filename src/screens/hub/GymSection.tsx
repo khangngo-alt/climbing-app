@@ -1,16 +1,15 @@
-import { Avatar } from '../components/Avatar';
-import { Button, IconButton } from '../components/Button';
-import { Card } from '../components/Card';
-import { Chip } from '../components/Chip';
-import { useDialog } from '../components/Dialog';
-import { Screen } from '../components/Screen';
-import { CLIMBERS, GYMS, gymName } from '../data/seed';
-import { useNow } from '../hooks/useNow';
-import { computeStats, gradeLabel, plural, weekStart } from '../lib/logic';
-import { useNav } from '../lib/nav';
-import { useStore } from '../lib/store';
+import { Avatar } from '../../components/Avatar';
+import { Button, IconButton } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { Chip } from '../../components/Chip';
+import { useDialog } from '../../components/Dialog';
+import { CLIMBERS, GYMS } from '../../data/seed';
+import { useNow } from '../../hooks/useNow';
+import { computeStats, gradeLabel, plural, weekStart } from '../../lib/logic';
+import { useNav } from '../../lib/nav';
+import { useStore } from '../../lib/store';
 
-export function GymScreen() {
+export function GymSection() {
   const { state, dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();
@@ -20,7 +19,7 @@ export function GymScreen() {
   const others = CLIMBERS.filter((c) => c.gymId === profile.gymId && !state.blockedIds.includes(c.id));
 
   return (
-    <Screen title={gymName(profile.gymId)}>
+    <>
       <p className="text-[13px] text-muted">Switch your home gym:</p>
       <div className="flex flex-wrap gap-2">
         {GYMS.map((g) => (
@@ -56,16 +55,11 @@ export function GymScreen() {
           />
         ))}
       </Card>
-      <Button
-        onClick={() => {
-          nav.setFeedScope('gym');
-          nav.goTo('feed');
-        }}
-      >
+      <Button onClick={() => nav.openFeed('friends')}>
         See what this gym is sending
       </Button>
       <p className="text-[13px] text-muted">Other climbers here are sample data until the app has accounts.</p>
-    </Screen>
+    </>
   );
 }
 

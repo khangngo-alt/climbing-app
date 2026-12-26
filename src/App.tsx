@@ -7,10 +7,8 @@ import { ClimbScreen } from './screens/ClimbScreen';
 import { CommentsScreen } from './screens/CommentsScreen';
 import { ComposeScreen } from './screens/ComposeScreen';
 import { FeedScreen } from './screens/FeedScreen';
-import { GymScreen } from './screens/GymScreen';
-import { LogScreen } from './screens/LogScreen';
+import { HubScreen } from './screens/HubScreen';
 import { Onboarding } from './screens/Onboarding';
-import { ProfileScreen } from './screens/ProfileScreen';
 import { RecorderScreen } from './screens/RecorderScreen';
 import { WatchScreen } from './screens/WatchScreen';
 
@@ -22,10 +20,8 @@ function Main() {
       <div className={`flex h-full flex-col ${overlay ? 'invisible' : ''}`}>
         <main className="min-h-0 flex-1">
           {tab === 'feed' && <FeedScreen />}
-          {tab === 'gym' && <GymScreen />}
           {tab === 'climb' && <ClimbScreen />}
-          {tab === 'log' && <LogScreen />}
-          {tab === 'me' && <ProfileScreen />}
+          {tab === 'me' && <HubScreen />}
         </main>
         <TabBar />
       </div>

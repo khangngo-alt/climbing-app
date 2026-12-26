@@ -1,20 +1,19 @@
 // Your tracker: streak, send rate, grade pyramid and session history.
-import { Card } from '../components/Card';
-import { Screen } from '../components/Screen';
-import { SendPyramid } from '../components/SendPyramid';
-import { SessionCard } from '../components/SessionCard';
-import { useNow } from '../hooks/useNow';
-import { computeStats, gradeLabel, weekStreak } from '../lib/logic';
-import { useStore } from '../lib/store';
+import { Card } from '../../components/Card';
+import { SendPyramid } from '../../components/SendPyramid';
+import { SessionCard } from '../../components/SessionCard';
+import { useNow } from '../../hooks/useNow';
+import { computeStats, gradeLabel, weekStreak } from '../../lib/logic';
+import { useStore } from '../../lib/store';
 
-export function LogScreen() {
+export function LogSection() {
   const { state } = useStore();
   const now = useNow();
   const stats = computeStats(state.sessions);
   const finished = state.sessions.filter((s) => s.id !== state.activeSessionId);
 
   return (
-    <Screen title="Log">
+    <>
       <div className="grid grid-cols-3 gap-2">
         <Tile label="Week streak" value={String(weekStreak(state.sessions, now))} />
         <Tile label="Sessions" value={String(stats.sessions)} />
@@ -34,7 +33,7 @@ export function LogScreen() {
       {finished.map((session) => (
         <SessionCard key={session.id} session={session} />
       ))}
-    </Screen>
+    </>
   );
 }
 

@@ -1,14 +1,14 @@
 // Simple 24x24 line icons, drawn here so we don't ship an icon font.
 const PATHS = {
   feed: 'M4 5h16M4 12h16M4 19h10',
-  gym: 'M3 20l7-13 4 7 2-3 5 9z',
   climb: 'M12 5v14M5 12h14',
-  log: 'M5 20V11M12 20V4M19 20v-6',
   me: 'M4 21c0-4 4-6 8-6s8 2 8 6M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   bump: 'M6 11V8a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v6a7 7 0 0 1-7 7c-3 0-4-1-6-4l-2-3a2 2 0 0 1 3-2z',
   comment: 'M4 5h16v11H9l-5 4z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zm11-2a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
+  bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4M12 5V3',
+  send: 'M21 3L3 10l7 4 4 7zM21 3L10 14',
   close: 'M6 6l12 12M18 6L6 18',
   flip: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5',
   play: 'M8 5l11 7-11 7z',

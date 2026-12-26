@@ -13,7 +13,7 @@ import { useStore } from '../lib/store';
 import type { LoopId, Music } from '../types';
 
 export function ComposeScreen({ draft }: { draft: Draft }) {
-  const { state, dispatch } = useStore();
+  const { dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();
   const [caption, setCaption] = useState('');
@@ -53,9 +53,7 @@ export function ComposeScreen({ draft }: { draft: Draft }) {
         comments: [],
       },
     });
-    // make sure the new post is visible even if you climbed away from home
-    nav.setFeedScope(draft.gymId === state.profile?.gymId ? 'gym' : 'all');
-    nav.goTo('feed');
+    nav.openFeed('friends'); // your own posts always show there
   };
 
   return (
