@@ -1,7 +1,8 @@
-// The front page: climbs from friends, your groups, and room for a gym directory.
+// The front page: climbs from friends, your groups, and gyms near you.
 import { Button, IconButton } from '../components/Button';
 import { Card } from '../components/Card';
 import { useDialog } from '../components/Dialog';
+import { HomeGym } from '../components/HomeGym';
 import { PostCard } from '../components/PostCard';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { useActivePost } from '../hooks/useActivePost';
@@ -31,7 +32,7 @@ export function FeedScreen() {
             onClick={() =>
               dialog({
                 title: 'No new notifications',
-                message: 'Fist bumps and comments on your climbs will show up here.',
+                message: 'Likes and comments on your climbs will show up here.',
                 choices: [{ label: 'OK' }],
               })
             }
@@ -53,9 +54,7 @@ export function FeedScreen() {
       <SegmentedTabs label="Feed" tabs={TABS} selected={feedTab} onSelect={openFeed}>
         {feedTab === 'friends' && <Friends />}
         {feedTab === 'groups' && <GroupsPage />}
-        {feedTab === 'gyms' && (
-          <Placeholder title="Local Gym Directory" message="Coming soon: find other climbing gyms near you." />
-        )}
+        {feedTab === 'gyms' && <HomeGym />}
       </SegmentedTabs>
     </div>
   );
@@ -81,15 +80,6 @@ function Friends() {
       ) : (
         posts.map((post) => <PostCard key={post.id} post={post} autoplay />)
       )}
-    </div>
-  );
-}
-
-function Placeholder({ title, message }: { title: string; message: string }) {
-  return (
-    <div className="flex flex-col items-center gap-1.5 px-6 py-20 text-center">
-      <h2 className="text-[17px] font-bold">{title}</h2>
-      <p className="text-[15px] text-muted">{message}</p>
     </div>
   );
 }

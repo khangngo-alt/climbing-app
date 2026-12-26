@@ -7,14 +7,17 @@ import { CoverSheet, TagSheet, TrimSheet } from '../components/ClipSheets';
 import { ClipThumb } from '../components/ClipThumb';
 import { useDialog } from '../components/Dialog';
 import { GradeSelector } from '../components/GradeSelector';
+import { GymPicker } from '../components/GymPicker';
 import { Icon, type IconName } from '../components/Icon';
+import { Sheet } from '../components/Sheet';
 import { SongPicker, type PickedSong } from '../components/SongPicker';
 import { HOLD_COLORS } from '../data/holds';
 import { LOOPS } from '../data/media';
-import { climberName, gymName } from '../data/seed';
+import { climberName } from '../data/seed';
 import { STYLES } from '../data/styles';
 import { useBlobUrl } from '../hooks/useBlobUrl';
 import { useClipLength } from '../hooks/useClipLength';
+import { useGymName } from '../hooks/useGymName';
 import { useVideoSource } from '../hooks/useVideoSource';
 import { clampTrim, gradeLabel, isObjectionable, makeId, MAX_CLIP_SEC, ME, outcomeOf, plural, setOutcome, type Outcome } from '../lib/logic';
 import { useNav, type Draft, type DraftClip } from '../lib/nav';
@@ -38,6 +41,9 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   const dialog = useDialog();
   const picker = useRef<HTMLInputElement>(null);
   const editing = draft.postId !== undefined;
+  const gymName = useGymName();
+  // climbs that are part of a session happened at that session's gym
+  const canMove = !editing && !draft.logged && !state.activeSessionId;
 
   const [clip, setClip] = useState<DraftClip | undefined>(draft.clip);
   const firstClip = draft.clip?.kind === 'ref' ? draft.clip.video : draft.clip;
@@ -52,8 +58,9 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   const [caption, setCaption] = useState(draft.caption ?? '');
   const [tagged, setTagged] = useState<string[]>(draft.taggedIds ?? []);
   const [audience, setAudience] = useState<Audience>(draft.audience ?? 'friends');
+  const [gymId, setGymId] = useState(draft.gymId);
   const [playing, setPlaying] = useState(false);
-  const [panel, setPanel] = useState<'trim' | 'cover' | 'song' | 'tag' | null>(null);
+  const [panel, setPanel] = useState<'trim' | 'cover' | 'song' | 'tag' | 'gym' | null>(null);
   const [saving, setSaving] = useState(false);
 
   const blobUrl = useBlobUrl(clip?.kind === 'file' ? clip.blob : null);
@@ -72,7 +79,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   const fewest = outcome === 'Send' ? 2 : 1;
   const friendCount = state.friendIds.length;
 
-  const fields = JSON.stringify([clip?.kind, chosenTrim, coverSec, grade, color, result, styles, music, caption, tagged, audience]);
+  const fields = JSON.stringify([clip?.kind, chosenTrim, coverSec, grade, color, result, styles, music, caption, tagged, audience, gymId]);
   const [original] = useState(fields);
 
   const openPanel = (next: typeof panel) => {
@@ -151,7 +158,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
           video,
           songLengthSec: song?.song.lengthSec,
           caption,
-          gymId: draft.gymId,
+          gymId,
           logged: draft.logged,
         },
       });
@@ -169,7 +176,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         dispatch({ type: 'editPost', postId: draft.postId, changes });
         return nav.close();
       }
-      const post = { ...changes, id: makeId(), authorId: ME, createdAt: Date.now(), gymId: draft.gymId, bumps: [], comments: [] };
+      const post = { ...changes, id: makeId(), authorId: ME, createdAt: Date.now(), gymId, bumps: [], comments: [] };
       const { draftId } = draft;
       dispatch(draft.logged ? { type: 'addPost', post, draftId } : { type: 'postClimb', post, problemId: makeId(), sessionId: makeId(), draftId });
       // go where the new post shows up
@@ -227,7 +234,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
                     </button>
                   )}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent p-3.5 pt-12">
-                    <p className="truncate text-[10px] font-semibold tracking-[0.15em] uppercase">{styles[0] ?? gymName(draft.gymId)}</p>
+                    <p className="truncate text-[10px] font-semibold tracking-[0.15em] uppercase">{styles[0] ?? gymName(gymId)}</p>
                     <p className="font-display text-[28px] leading-tight">{gradeLabel(grade)}</p>
                     <p className="font-mono text-[10px] text-chalk/75">
                       {result.attempts} {tries}
@@ -324,6 +331,16 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
             </span>
             <Icon name="next" size={18} className="text-muted" />
           </button>
+          <button
+            type="button"
+            disabled={!canMove}
+            onClick={() => openPanel('gym')}
+            className="flex min-h-14 items-center gap-3.5 text-left enabled:active:opacity-70"
+          >
+            <Icon name="pin" className="text-muted" />
+            <span className="min-w-0 flex-1 truncate text-base">{gymName(gymId)}</span>
+            {canMove && <Icon name="next" size={18} className="text-muted" />}
+          </button>
         </div>
       </div>
 
@@ -380,6 +397,17 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         />
       )}
       {panel === 'tag' && <TagSheet tagged={tagged} onChange={setTagged} onClose={() => setPanel(null)} />}
+      {panel === 'gym' && (
+        <Sheet title="Where was this?" onClose={() => setPanel(null)}>
+          <GymPicker
+            selected={gymId}
+            onSelect={(id) => {
+              setGymId(id);
+              setPanel(null);
+            }}
+          />
+        </Sheet>
+      )}
       {panel === 'song' && (
         <SongPicker
           picked={song}

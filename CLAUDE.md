@@ -18,7 +18,7 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
     npm run build && python3 scripts/e2e.py
     URL=http://localhost:5173/ python3 scripts/e2e.py   # against a running dev server
 
-There is no linter. The e2e script tests `dist/`, so rebuild first. It runs seven independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's search, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
+There is no linter. The e2e script tests `dist/`, so rebuild first. It runs eight independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's songs and the gym map, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
 
 `npm run ios` (build, `cap sync`, open Xcode) only works after the one-time Capacitor setup in README.md; the Capacitor packages and `ios/` folder are not in the repo.
 
@@ -30,9 +30,9 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It runs seve
 
 **Video.** State holds only a `VideoRef`: a bundled demo clip or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `referencedVideos`, or its clip can be deleted while still in use.
 
-**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, comments, watch, editProfile, or a bottom `sheet`/`group`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, watch, editProfile, or a bottom `sheet`/`group`/`comments`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
-**Social features are local.** There is no server: friends, groups and invite codes live in `AppState`, and other climbers and public groups are samples in `src/data/seed.ts`. Friends shows posts from `friendIds` plus the user's own. The leaderboard mixes the user's real count with sample ones. Username uniqueness is checked against sample climbers only. UI copy says so; keep it honest. The Gyms page, notifications and messages are placeholders.
+**Social features are local.** There is no server: friends, groups and invite codes live in `AppState`, and other climbers and public groups are samples in `src/data/seed.ts`. Friends shows posts from `friendIds` plus the user's own. The leaderboard mixes the user's real count with sample ones. Username uniqueness is checked against sample climbers only. UI copy says so; keep it honest. Notifications, messages and the Share button on posts are placeholders. Likes are stored as `Post.bumps` (they began as fist bumps).
 
 **Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
 
@@ -42,9 +42,15 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It runs seve
 
 **Music.** `src/lib/musicService.ts` is the only file that knows about Apple. It searches the iTunes API and plays 30-second previews through one shared audio element, or uses a `TopoutMusic` Capacitor plugin if one exists (not written yet; its contract is at the top of the file). Posts store song facts only, never audio. `startTimeSec` is full-song time, which previews can't honor, so they play from their own 0:00. `ClipPlayer` owns starting and stopping music alongside its video.
 
+**Song lists.** The picker's Recommended tab is one `lookup` for a fixed list of artist ids; Trending is Apple's top-songs feed plus a `lookup`, because the feed lacks song lengths. Apple limits request rates, so both are fetched once per visit.
+
+**Beat icon.** `musicLevels` reads the shared audio element through Web Audio. Routing an element can't be undone and a suspended context silences it, so it only happens after a tap, once the context is running, and only on the `crossOrigin` element. Songs that can't load that way play on a second, plain element. `BeatIcon` shows `data-mode="live"`, or `"pulse"` when levels can't be read.
+
+**Gyms.** `src/lib/gymService.ts` is the only file that knows about OpenStreetMap. It sends a position rounded to about 1 km and never stores it. Gym ids are samples from `seed.ts`, `osm-…` or `typed-…`; the last two live in `state.gyms`, so use `useGymName` to show a name. Picking a gym goes through `GymPicker`, which adds it to the state.
+
 **Feed autoplay.** `useActivePost` sets `activeClip` to the clip most on screen. Clips in the feed start muted; attached music replaces their sound.
 
-**Sample social data.** Gyms and other climbers are hardcoded in `src/data/seed.ts`; seed posts are copied into state at onboarding. The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
+**Sample social data.** Sample gyms and other climbers are hardcoded in `src/data/seed.ts`; seed posts are copied into state at onboarding. The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
 
 ## Conventions
 

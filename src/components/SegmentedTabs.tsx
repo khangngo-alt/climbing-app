@@ -5,10 +5,11 @@ type Tabs<T extends string> = {
   tabs: { id: T; label: string }[];
   selected: T;
   onSelect: (id: T) => void;
+  panelId?: string;
 };
 
-/** A pill-shaped toggle between a few pages. The page itself needs id="tab-panel". */
-export function PillTabs<T extends string>({ label, tabs, selected, onSelect }: Tabs<T>) {
+/** A pill-shaped toggle between a few pages. The page itself needs id={panelId}. */
+export function PillTabs<T extends string>({ label, tabs, selected, onSelect, panelId = 'tab-panel' }: Tabs<T>) {
   return (
     <div role="tablist" aria-label={label} className="mx-4 flex shrink-0 rounded-full bg-raised">
       {tabs.map((t) => (
@@ -19,12 +20,12 @@ export function PillTabs<T extends string>({ label, tabs, selected, onSelect }: 
           role="tab"
           id={`tab-${t.id}`}
           aria-selected={t.id === selected}
-          aria-controls="tab-panel"
+          aria-controls={panelId}
           onClick={() => onSelect(t.id)}
-          className="min-h-11 flex-1 p-1 text-sm font-semibold active:opacity-70"
+          className="min-h-11 min-w-fit flex-1 p-1 text-sm font-semibold active:opacity-70"
         >
           <span
-            className={`flex h-9 items-center justify-center rounded-full transition-colors motion-reduce:transition-none ${
+            className={`flex h-9 items-center justify-center rounded-full px-2.5 transition-colors motion-reduce:transition-none ${
               t.id === selected ? 'bg-chalk text-canvas' : 'text-muted'
             }`}
           >

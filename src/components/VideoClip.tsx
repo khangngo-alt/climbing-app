@@ -1,12 +1,14 @@
 // A clip in a list. Only the clip you tapped gets a real video player, which
 // keeps scrolling smooth and means two clips never play over each other.
+import type { ReactNode } from 'react';
+
 import { useVideoSource } from '../hooks/useVideoSource';
 import { isPlayable } from '../lib/musicService';
 import type { Music, VideoRef } from '../types';
 import { ClipPlayer } from './ClipPlayer';
 import { ClipThumb } from './ClipThumb';
+import { ClipTicker } from './ClipTicker';
 import { Icon } from './Icon';
-import { MusicBadge } from './MusicBadge';
 
 export function VideoClip({
   video,
@@ -16,6 +18,8 @@ export function VideoClip({
   height = 360,
   quiet,
   watchId,
+  gym,
+  children,
 }: {
   video: VideoRef;
   music: Music;
@@ -26,6 +30,10 @@ export function VideoClip({
   quiet?: boolean;
   /** lets useActivePost find this clip and see how much of it is on screen */
   watchId?: string;
+  /** for posts: shown along the top, with the music */
+  gym?: string;
+  /** drawn over the clip */
+  children?: ReactNode;
 }) {
   const src = useVideoSource(video);
   return (
@@ -33,7 +41,7 @@ export function VideoClip({
       {src === null ? (
         <p className="flex size-full items-center justify-center text-muted">This clip is no longer on this device.</p>
       ) : active && src !== undefined ? (
-        <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} />
+        <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} gym={gym} />
       ) : (
         <button type="button" aria-label="Play clip" onClick={onActivate} className="relative block size-full">
           <ClipThumb video={video} src={src} />
@@ -42,9 +50,10 @@ export function VideoClip({
               <Icon name="play" size={28} filled />
             </span>
           </span>
-          {isPlayable(music) && <MusicBadge music={music} playing={false} />}
+          {gym && <ClipTicker gym={gym} music={isPlayable(music) ? music : null} playing={false} />}
         </button>
       )}
+      {children}
     </div>
   );
 }

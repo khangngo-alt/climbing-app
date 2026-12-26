@@ -3,12 +3,13 @@ import { useState } from 'react';
 
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
-import { Chip } from '../components/Chip';
 import { useDialog } from '../components/Dialog';
+import { GymPicker } from '../components/GymPicker';
 import { ProblemCard } from '../components/ProblemCard';
 import { ProblemPicker } from '../components/ProblemPicker';
 import { Screen } from '../components/Screen';
-import { GYMS, gymName } from '../data/seed';
+import { GYMS } from '../data/seed';
+import { useGymName } from '../hooks/useGymName';
 import { useNow } from '../hooks/useNow';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { clock, computeStats, makeId, plural } from '../lib/logic';
@@ -36,11 +37,7 @@ function StartSession() {
         </p>
       </Card>
       <h2 className="text-[17px] font-bold">Where are you climbing?</h2>
-      <div className="flex flex-wrap gap-2">
-        {GYMS.map((g) => (
-          <Chip key={g.id} label={g.name} selected={g.id === gymId} onClick={() => setGymId(g.id)} />
-        ))}
-      </div>
+      <GymPicker selected={gymId} onSelect={setGymId} />
       <Button kind="primary" onClick={() => dispatch({ type: 'startSession', id: makeId(), gymId, at: Date.now() })}>
         Start session
       </Button>
@@ -91,7 +88,7 @@ function ActiveSession({ session }: { session: Session }) {
   return (
     <Screen title="Session">
       <Card>
-        <p className="text-[13px] text-muted">{gymName(session.gymId)}</p>
+        <p className="text-[13px] text-muted">{useGymName()(session.gymId)}</p>
         <Elapsed since={session.startedAt} />
         <p className="text-[15px]">
           {plural(stats.attempts, 'attempt')} · {plural(stats.sends, 'send')}

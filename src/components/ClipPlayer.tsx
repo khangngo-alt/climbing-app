@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { isPlayable, playMusic, type MusicHandle } from '../lib/musicService';
 import type { Music, Trim } from '../types';
 import { Icon } from './Icon';
+import { ClipTicker } from './ClipTicker';
 import { MusicBadge } from './MusicBadge';
 
 /**
@@ -15,6 +16,7 @@ export function ClipPlayer({
   music,
   quiet = false,
   whole = false,
+  gym,
 }: {
   src: string;
   trim?: Trim;
@@ -22,6 +24,8 @@ export function ClipPlayer({
   quiet?: boolean;
   /** show the whole picture, with bars if needed, instead of filling the box */
   whole?: boolean;
+  /** in a post: name the gym and music along the top, instead of a music badge */
+  gym?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const sound = useRef<MusicHandle | null>(null);
@@ -98,6 +102,14 @@ export function ClipPlayer({
     return () => document.removeEventListener('visibilitychange', onChange);
   }, []);
 
+  const unblock =
+    blocked && !paused
+      ? () => {
+          setBlocked(false);
+          sound.current?.resume();
+        }
+      : undefined;
+
   return (
     <div className="relative size-full">
       <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={toggle} className="relative block size-full">
@@ -121,26 +133,17 @@ export function ClipPlayer({
           </span>
         )}
       </button>
-      {playable && (
-        <MusicBadge
-          music={playable}
-          playing={!paused && !blocked}
-          onUnblock={
-            blocked && !paused
-              ? () => {
-                  setBlocked(false);
-                  sound.current?.resume();
-                }
-              : undefined
-          }
-        />
+      {gym ? (
+        <ClipTicker gym={gym} music={playable} playing={!paused && !blocked} onUnblock={unblock} />
+      ) : (
+        playable && <MusicBadge music={playable} playing={!paused && !blocked} onUnblock={unblock} />
       )}
       {!playable && quiet && (
         <button
           type="button"
           aria-label={soundOn ? 'Mute clip' : 'Unmute clip'}
           onClick={() => setSoundOn(!soundOn)}
-          className="absolute right-1.5 bottom-1.5 flex size-11 items-center justify-center text-white"
+          className="absolute top-1.5 right-1.5 z-10 flex size-11 items-center justify-center text-white"
         >
           <span className="flex size-8 items-center justify-center rounded-full bg-black/65">
             <Icon name={soundOn ? 'soundOn' : 'soundOff'} size={16} />

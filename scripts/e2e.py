@@ -3,10 +3,10 @@
 
   npm run build
   python3 scripts/e2e.py            # needs: pip install playwright, and Google Chrome
-  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts or edit
+  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit or gyms
 
 The flows don't depend on each other, so by default they run at the same time.
-Apple's song search is faked, so this works offline and never hits their limits.
+Apple's songs and the gym map are faked, so this works offline and never hits their limits.
 
 This runs in desktop Chrome. It does NOT test the iPhone; check the camera, sound and
 saved clips on a real phone.
@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = Path(os.environ.get("SHOTS", ROOT / "dist" / "screenshots"))
@@ -53,21 +54,50 @@ SONGS = {"results": [
 ]}
 
 
+CHART = {"feed": {"entry": [
+    {"id": {"attributes": {"im:id": "103"}}, "im:name": {"label": "Chart Topper"}, "category": {"attributes": {"term": "Pop"}}},
+    {"id": {"attributes": {"im:id": "104"}}, "im:name": {"label": "Jingle Crimps"}, "category": {"attributes": {"term": "Holiday"}}},
+]}}
+
+
+def track(n, title, artist):
+    return {**SONGS["results"][0], "wrapperType": "track", "trackId": n, "trackName": title, "artistName": artist}
+
+
+def lookup(url):
+    if "id=103" in url:
+        return {"results": [track(103, "Chart Topper", "The Pumped")]}
+    artists = [("Odd Beta", 201), ("Night Jugs", 301)]
+    return {"results": [r for name, n in artists for r in
+                        ({"wrapperType": "artist", "artistName": name}, track(n, f"{name} One", name), track(n + 1, f"{name} Two", name))]}
+
+
+GYM_MAP = {"elements": [
+    {"type": "way", "id": 1, "center": {"lat": 40.75, "lon": -73.95}, "tags": {"name": "Far Crag Gym"}},
+    {"type": "node", "id": 2, "lat": 40.713, "lon": -74.0, "tags": {"name": "Corner Boulders"}},
+    *({"type": "node", "id": 10 + n, "lat": 40.8 + n / 100, "lon": -74.0, "tags": {"name": f"Gym {n}"}} for n in range(5)),
+]}
+
+
 class App:
     """One browser window plus the shortcuts the flows use."""
 
-    def __init__(self, browser, url, errors, init=None, storage=None):
+    def __init__(self, browser, url, errors, init=None, storage=None, **context):
         self.context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
-                                           permissions=["camera", "microphone", "clipboard-read", "clipboard-write"],
-                                           storage_state=storage)
+                                           storage_state=storage,
+                                           **{"permissions": ["camera", "microphone", "clipboard-read", "clipboard-write"], **context})
         self.searches = []
+        self.apple_down = False
+        self.gym_requests = []
+        self.busy_gym_servers = 0
         self.context.route("https://itunes.apple.com/**", self._search)
         self.context.route("https://preview.test/**", self._media)
+        self.context.route("https://overpass*/**", self._gyms)
         page = self.page = self.context.new_page()
         page.set_default_timeout(8000)
         page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
         # name any file that fails to load (browsers ask for favicon.ico on their own)
-        page.on("response", lambda r: r.status >= 400 and not r.url.endswith("/favicon.ico")
+        page.on("response", lambda r: r.status >= 400 and not r.url.endswith("/favicon.ico") and "overpass" not in r.url
                 and errors.append(f"{r.status} for {r.url[:200]}"))
         page.on("console", lambda m: m.type in ("error", "warning") and "Failed to load resource" not in m.text
                 and errors.append(f"console {m.type}: {m.text}"))
@@ -85,7 +115,19 @@ class App:
             page.add_init_script(init)
         page.goto(url)
 
+    def _gyms(self, route):
+        self.gym_requests.append(unquote_plus(route.request.post_data))
+        if self.busy_gym_servers:
+            self.busy_gym_servers -= 1
+            return route.fulfill(status=504, headers={"Access-Control-Allow-Origin": "*"})
+        route.fulfill(json=GYM_MAP, headers={"Access-Control-Allow-Origin": "*"})
+
     def _search(self, route):
+        url = route.request.url
+        if self.apple_down:
+            return route.abort()
+        if "/search?" not in url:
+            return route.fulfill(json=lookup(url) if "/lookup?" in url else CHART, headers={"Access-Control-Allow-Origin": "*"})
         self.searches.append(route.request.url)
         if "offline" in route.request.url:
             return route.abort()
@@ -162,7 +204,7 @@ def feed(app, **_):
     assert app.playing() == BOTH, "the top clip should play by itself, with its music"
     assert app.videos()[0]["muted"], "music replaces the clip's own sound"
     app.shot("feed")
-    app.scroll_feed(700)
+    app.scroll_feed(740)
     assert app.playing() == ["VIDEO"], "scrolling away stops the music; the next clip has none"
     assert app.videos()[0]["muted"]
     app.tap("Unmute clip")
@@ -190,7 +232,7 @@ def feed(app, **_):
     app.see("Most climbs this week")
     assert app.playing() == [], "switching feed pages must stop sound"
     app.tab("Gyms")
-    app.see("Local Gym Directory")
+    app.see("Your home gym")
     app.tab("Friends")
     step("sound stops in the background, on other tabs and pages")
 
@@ -199,12 +241,27 @@ def feed(app, **_):
         app.see(title)
         app.tap("OK")
         expect(page.get_by_role("dialog")).to_have_count(0)
-    bump = page.get_by_role("button", name=re.compile("^Fist bump")).first
-    before = bump.get_attribute("aria-label")
-    bump.click()
-    assert bump.get_attribute("aria-label") != before
+    app.see("Liked by Dev P. and 1 other")
+    like = page.get_by_role("button", name="Like", exact=True).first
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "true")
+    app.see("Liked by Dev P. and 2 others")
+    like.click()
+    app.see("Liked by Dev P. and 1 other")
+    app.button("Share").first.click()
+    app.see("Share to iMessage / Instagram — Coming Soon")
+    assert app.playing() == BOTH, "the share note must not stop the clip"
+    app.shot("feed-toast")
+    expect(page.get_by_text("Coming Soon")).to_have_count(0)  # goes away by itself
+    for badge in ("Slab", "Crimpy", "V4", "Send"):
+        expect(page.locator("[data-clip=seed-1]").get_by_text(badge, exact=True)).to_be_visible()
+    expect(page.locator("[data-clip=seed-2]").get_by_text("+1", exact=True)).to_be_visible()  # three styles
+    expect(page.get_by_text("Harbor Boulders · Send Train – Topout").first).to_be_attached()
+    expect(page.get_by_text("Listen on Apple Music")).to_have_count(0)
     page.get_by_role("button", name=re.compile("^Comments")).first.click()
     app.see("Stealing this beta")
+    app.see("Finally stuck the last move")  # a drawer, so the feed stays in view
+    app.shot("comments")
     assert app.playing() == [], "opening comments must stop sound"
     page.get_by_label("Comment", exact=True).fill("shit beta")
     app.tap("Send")
@@ -215,7 +272,7 @@ def feed(app, **_):
     app.see("Huge send!")
     app.tap("Close")
     assert app.playing() == BOTH, "closing comments carries on"
-    step("header buttons, fist bump, comment, word filter")
+    step("header buttons, like, share, badges, comments, word filter")
 
     app.tap("Options for Dev P.'s post", "Report post")
     app.see("Post hidden")
@@ -293,7 +350,7 @@ def sessions(app, **_):
     assert app.playing() == BOTH
     app.tap("Post Send")
     app.see("Stuck it after three tries")
-    app.see("Sent in 3 tries")
+    app.see(" · 3 tries")
     step("countdown, send, share with a built-in loop")
 
     page.reload()
@@ -403,7 +460,7 @@ def capture(app, **_):
     page.get_by_label("Caption").fill("One go")
     app.tap("Post Send")
     app.see("One go")
-    app.see("Cave · Dyno")
+    expect(page.get_by_text("Dyno", exact=True).first).to_be_visible()
     expect(page.get_by_text("Flash", exact=True).first).to_be_visible()
     state = app.saved()
     trim = state["posts"][0]["video"]["trim"]
@@ -420,7 +477,7 @@ def capture(app, **_):
 
     app.tab("New climb")
     app.tap("Use demo clip", "Next", "Post Send")
-    app.see("Sent in 2 tries")
+    app.see("just now · 2 tries")
     app.tab("Me tab")
     expect(page.get_by_label("Sessions: 1")).to_be_visible()  # same day and gym
     expect(page.get_by_label("Sends: 2")).to_be_visible()
@@ -437,8 +494,30 @@ def music(app, launch, **_):
         app.tab("New climb")
         app.tap("Use demo clip", "Next", "Add music")
 
+    app.apple_down = True
     to_song(app)
-    search = app.page.get_by_label("Search songs")
+    app.see("Couldn’t load songs from Apple Music")
+    app.see("Topout originals")
+    app.apple_down = False
+    app.tap("Try again")
+    rows = page.get_by_role("tabpanel", name="Recommended").get_by_role("button", name=re.compile("(One|Two)( Odd| Night)"))
+    expect(rows).to_have_count(4)
+    expect(page.get_by_role("button", name=re.compile("One Night Jugs$"))).to_be_visible()  # artists take turns
+    app.shot("song-recommended")
+    app.tab("Saved")
+    app.see("Tap the heart on a song")
+    app.tab("Trending")
+    app.see("Chart Topper")
+    expect(page.get_by_text("Jingle Crimps")).to_have_count(0)
+    app.tap("Save Chart Topper")
+    app.tab("Saved")
+    expect(app.button("Save Chart Topper")).to_have_attribute("aria-pressed", "true")
+    app.shot("song-saved")
+    assert app.searches == [], "ready-made lists shouldn't need searches"
+    app.tab("Recommended")
+    step("recommended, trending and saved songs, retry when offline")
+
+    search = app.page.get_by_label("Search music")
     search.fill("zzz")
     app.see("No songs found")
     search.fill("offline")
@@ -451,7 +530,7 @@ def music(app, launch, **_):
     assert len(app.searches) == before + 1, "typing should send one search, not one per letter"
     expect(page.get_by_text("No Preview")).to_have_count(0)
     app.shot("song-search")
-    page.get_by_role("button", name="Summit Song").click()
+    app.button("Summit Song The Crimps").click()
     app.see("30-second preview")
     assert app.playing() == ["AUDIO"], "the preview plays while you choose"
     page.get_by_role("slider", name="Song start").fill("45")
@@ -484,7 +563,13 @@ def music(app, launch, **_):
     page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime = 14.6")
     page.wait_for_timeout(1200)
     assert page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime") < 3
-    step("search, scrub, attach and play a song")
+    app.see("Summit Song – The Crimps")
+    # after a tap, the bars follow the real sound rather than pulsing by themselves
+    page.wait_for_function("document.querySelector('[data-beat]')?.dataset.mode === 'live'")
+    heights = "[...document.querySelectorAll('[data-mode=live] > span')].map(b => b.style.transform).join()"
+    seen = {page.evaluate(heights) for _ in range(12) if page.wait_for_timeout(100) is None}
+    assert len(seen) > 5, f"the bars should move with the song: {seen}"
+    step("search, scrub, attach and play a song, bars follow the sound")
 
     # A browser that wants a tap before any sound. Chrome counts Playwright looking at the page
     # as a tap, so open a ready-made account and leave it alone until the clip has started.
@@ -510,11 +595,11 @@ def music(app, launch, **_):
         phone = launch([], fake.replace("SUBSCRIBED", str(subscribed).lower()))
         phone.onboard()
         to_song(phone)
-        phone.page.get_by_label("Search songs").fill("native")
-        phone.page.get_by_role("button", name="Native Song").click()
+        phone.page.get_by_label("Search music").fill("native")
+        phone.button("Native Song Phone").click()
         phone.page.get_by_role("slider", name="Song start").fill("60")
         phone.tap("Use this song", "Post Send")
-        phone.see("Sent in 2 tries")
+        phone.see("just now · 2 tries")
         assert phone.playing() == (["VIDEO"] if subscribed else BOTH), "previews are only for non-subscribers"
         plays = [c[1] for c in phone.page.evaluate("window.__calls") if c[0] == "play"]
         if subscribed:
@@ -640,8 +725,8 @@ def drafts(app, **_):
     expect(page.get_by_text("Drafts")).to_have_count(0)
     app.upload(str(ROOT / "public" / "demo" / "slab.mp4"))
     app.tap("Next", "V6", "Flash", "Crimpy", "Add music")
-    page.get_by_label("Search songs").fill("summit")
-    page.get_by_role("button", name="Summit Song").click()
+    page.get_by_label("Search music").fill("summit")
+    app.button("Summit Song The Crimps").click()
     page.get_by_role("slider", name="Song start").fill("50")
     app.tap("Use this song")
     page.get_by_label("Caption").fill("Later")
@@ -756,6 +841,76 @@ def edit(app, **_):
     step("edit a post, discard, save, log follows")
 
 
+@flow
+def gyms(app, launch, **_):
+    page = app.page
+    # Playwright's default is to refuse location
+    app.tap("Share Location to Find Nearby Gyms")
+    app.see("Location is off for Topout")
+    assert app.gym_requests == []
+    page.get_by_label("Search gyms").fill("  My  Garage Wall ")
+    app.tap("Use “My Garage Wall” as my gym")
+    expect(app.button("My Garage Wall")).to_have_attribute("aria-pressed", "true")
+    app.shot("gym-typed")
+    app.onboard()  # sample friends still fill the feed
+    page.reload()
+    app.tab("Me tab")
+    app.see("My Garage Wall")
+    app.tab("Gym")
+    app.see("You’re the first one here")
+    page.get_by_label("Search gyms").fill("shit gym")
+    app.tap("Use “shit gym” as my gym")
+    app.see("Check your wording")
+    app.tap("Edit")
+    step("location refused, gym typed by hand")
+
+    here = launch(["--autoplay-policy=no-user-gesture-required"], geolocation={"latitude": 40.712345, "longitude": -74.006789},
+                  permissions=["geolocation", "camera", "microphone"])
+    here.onboard()
+    here.tab("Gyms")
+    here.busy_gym_servers = 2
+    here.tap("Share Location to Find Nearby Gyms")
+    here.see("isn’t answering right now")
+    here.busy_gym_servers = 1
+    here.tap("Share Location to Find Nearby Gyms")
+    near = here.page.get_by_role("region", name="Nearby gyms").get_by_role("button")
+    expect(near).to_have_count(6)  # five, and a button for the rest
+    expect(near.first).to_have_text(re.compile(r"Corner Boulders0\.\d (mi|km)"))
+    assert len(here.gym_requests) == 4, "the second server is asked when the first is busy"
+    assert "40.71,-74.01)" in here.gym_requests[-1] and "40.712" not in here.gym_requests[-1], "only a rounded position is sent"
+    here.shot("gyms-nearby")
+    here.tap("Show all 7")
+    expect(near).to_have_count(7)
+    near.first.click()
+    expect(here.page.get_by_role("heading", name="Corner Boulders")).to_be_visible()
+    saved = json.dumps(here.saved())
+    assert here.saved()["profile"]["gymId"] == "osm-node-2" and "40.7" not in saved, "location must never be stored"
+    step("busy servers, nearby gyms by distance, only a rounded location sent")
+
+    here.tab("New climb")
+    here.tap("Use demo clip", "Next", "Corner Boulders")
+    dialog = here.page.get_by_role("dialog", name="Where was this?")
+    dialog.get_by_label("Search gyms").fill("far")
+    here.shot("gym-sheet")
+    dialog.get_by_role("button", name="Far Crag Gym").click()
+    here.tap("Post Send")
+    here.see("Far Crag Gym")
+    here.tab("New climb")
+    here.tap("Session")
+    here.see("Where are you climbing?")
+    expect(here.page.get_by_role("button", name="Corner Boulders")).to_have_attribute("aria-pressed", "true")
+    here.tap("Start session")
+    here.see("Corner Boulders")
+    here.page.reload()
+    here.tab("Feed tab")
+    here.see("Far Crag Gym")
+    here.tab("Groups")
+    here.see("Climbers and groups at Corner Boulders")
+    here.page.get_by_role("button", name="Meet New People").click()
+    here.see("Nobody else here yet")
+    step("pick a gym for a climb and a session, names survive a reload")
+
+
 def run(name):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -767,9 +922,9 @@ def run(name):
     url = os.environ.get("URL", f"http://127.0.0.1:{server.server_port}/")
     errors = []
     with sync_playwright() as p:
-        def launch(args, init=None, storage=None):
+        def launch(args, init=None, storage=None, **context):
             browser = p.chromium.launch(channel="chrome", args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", *args])
-            return App(browser, url, errors, init, storage)
+            return App(browser, url, errors, init, storage, **context)
 
         app = launch(["--autoplay-policy=no-user-gesture-required"])
         try:

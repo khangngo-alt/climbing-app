@@ -75,9 +75,12 @@ export type Post = {
   caption: string;
   music: Music;
   video?: VideoRef;
-  bumps: string[]; // ids of climbers who fist-bumped
+  bumps: string[]; // ids of climbers who liked it
   comments: Comment[];
 };
+
+/** A gym you picked that isn't one of the samples. No position: only a real place's map id. */
+export type Gym = { id: string; name: string };
 
 export type Profile = { name: string; username: string; bio: string; gymId: string };
 
@@ -125,4 +128,6 @@ export type AppState = {
   friendIds: string[];
   groups: Group[];
   drafts: SavedDraft[];
+  savedSongs: Song[];
+  gyms: Gym[];
 };

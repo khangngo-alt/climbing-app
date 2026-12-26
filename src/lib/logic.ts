@@ -6,6 +6,7 @@ import type {
   Climber,
   Comment,
   Group,
+  Gym,
   Post,
   Problem,
   Profile,
@@ -34,6 +35,8 @@ export const emptyState: AppState = {
   friendIds: [],
   groups: [],
   drafts: [],
+  savedSongs: [],
+  gyms: [],
 };
 
 export function makeId(): string {
@@ -67,6 +70,12 @@ export function timeAgo(then: number, now: number): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
+}
+
+/** "2h ago" for a week, then the date. */
+export function postDate(then: number, now: number): string {
+  if (now - then < 7 * 24 * 60 * 60 * 1000) return timeAgo(then, now);
+  return new Date(then).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** 75 -> "1:15", 3725 -> "1:02:05" */
@@ -171,6 +180,16 @@ export function weekStreak(sessions: Session[], now: number): number {
 }
 
 // ------------------------------------------------------------------ friends and groups
+
+/** Who to name under a post, and how many more liked it. A friend first, then you, then anyone. */
+export function likedBy(
+  post: Pick<Post, 'bumps'>,
+  { friendIds, blockedIds }: Pick<AppState, 'friendIds' | 'blockedIds'>,
+): { id: string; others: number } | null {
+  const ids = [...new Set(post.bumps)].filter((id) => !blockedIds.includes(id));
+  const id = ids.find((i) => friendIds.includes(i)) ?? ids.find((i) => i === ME) ?? ids[0];
+  return id === undefined ? null : { id, others: ids.length - 1 };
+}
 
 /** Climbs you've logged since Monday. */
 export function weeklyClimbs(sessions: Session[], now: number): number {
@@ -292,6 +311,97 @@ export function parseSongs(data: unknown): Song[] {
   return [...songs.values()];
 }
 
+/** Apple's answer for several artists at once, as one mixed list: everyone's top song, then everyone's second... */
+export function mixArtists(data: unknown, each = 4): Song[] {
+  const results = (data as { results?: unknown } | null)?.results;
+  if (!Array.isArray(results)) return [];
+  // each artist's own entry comes first, followed by their songs
+  const artists: { name: string; rows: unknown[] }[] = [];
+  for (const r of results as Record<string, unknown>[]) {
+    if (r?.wrapperType === 'artist') artists.push({ name: String(r.artistName).toLowerCase(), rows: [] });
+    else artists.at(-1)?.rows.push(r);
+  }
+  const plain = (title: string) => title.toLowerCase().split(/ [([-]/)[0];
+  const seen = new Set<string>();
+  const lists = artists.map(({ name, rows }) =>
+    parseSongs({ results: rows })
+      // skip guest spots on other people's songs, and remixes of one already listed
+      .filter((s) => s.artist.toLowerCase().includes(name) && !seen.has(plain(s.title)) && seen.add(plain(s.title)))
+      .slice(0, each),
+  );
+  return Array.from({ length: each }, (_, i) => lists.flatMap((list) => list[i] ?? [])).flat();
+}
+
+/** Song ids from Apple's top-songs chart, best first, without holiday music (it fills the chart every December). */
+export function parseChart(data: unknown): string[] {
+  const entries = (data as { feed?: { entry?: unknown } } | null)?.feed?.entry;
+  if (!Array.isArray(entries)) return [];
+  type Entry = {
+    id?: { attributes?: Record<string, string> };
+    category?: { attributes?: { term?: string } };
+    'im:name'?: { label?: string };
+  };
+  return (entries as Entry[]).flatMap((e) => {
+    const id = e?.id?.attributes?.['im:id'];
+    const about = `${e?.category?.attributes?.term} ${e?.['im:name']?.label}`;
+    return id && !/holiday|christmas|xmas|santa/i.test(about) ? [id] : [];
+  });
+}
+
+/** Loudness of the lows through to the highs, each 0 to 1, from an analyser's byte frequency data. */
+export function bandLevels(bins: ArrayLike<number>): number[] {
+  const edges = [0, 0.02, 0.06, 0.17, 0.5].map((part) => Math.round(part * bins.length));
+  return edges.slice(1).map((end, i) => {
+    const start = Math.min(edges[i], bins.length - 1);
+    const stop = Math.max(end, start + 1);
+    let sum = 0;
+    for (let bin = start; bin < stop; bin++) sum += bins[bin] ?? 0;
+    return (sum / (stop - start) / 255) ** 2; // squared, so beats stand out from the rest
+  });
+}
+
+// ------------------------------------------------------------------ gyms
+
+export type Place = { lat: number; lon: number };
+export type NearbyGym = Gym & { km: number };
+
+/** Straight-line distance over the ground. */
+export function distanceKm(a: Place, b: Place): number {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export function distanceLabel(km: number, miles: boolean): string {
+  const n = miles ? km / 1.609344 : km;
+  return `${n < 10 ? Math.max(0.1, n).toFixed(1) : Math.round(n)} ${miles ? 'mi' : 'km'}`;
+}
+
+/** Turn an OpenStreetMap answer into gyms, nearest first. */
+export function parseGyms(data: unknown, here: Place): NearbyGym[] {
+  const elements = (data as { elements?: unknown } | null)?.elements;
+  if (!Array.isArray(elements)) return [];
+  type Element = Partial<Place> & { type?: string; id?: number; center?: Place; tags?: { name?: string } };
+  const found: (NearbyGym & Place)[] = [];
+  for (const e of elements as Element[]) {
+    const { lat, lon } = e?.center ?? e ?? {};
+    const name = e?.tags?.name?.trim();
+    if (!name || typeof lat !== 'number' || typeof lon !== 'number') continue;
+    // the map often has both the building and a pin inside it
+    if (found.some((g) => g.name === name && distanceKm(g, { lat, lon }) < 0.3)) continue;
+    found.push({ id: `osm-${e.type}-${e.id}`, name, lat, lon, km: distanceKm(here, { lat, lon }) });
+  }
+  return found.sort((a, b) => a.km - b.km).map(({ id, name, km }) => ({ id, name, km }));
+}
+
+/** A gym typed by hand. The same name always gives the same gym. */
+export function typedGym(text: string): Gym {
+  const name = text.trim().replace(/\s+/g, ' ');
+  return { id: `typed-${name.toLowerCase()}`, name };
+}
+
 /** Which clip should play: the one most on screen, if enough of it shows. First one wins a tie. */
 export function mostVisible(ratios: Iterable<[id: string, ratio: number]>, enough = 0.6): string | null {
   let best: string | null = null;
@@ -360,6 +470,8 @@ export type Action =
   | { type: 'editPost'; postId: string; changes: PostChanges }
   | { type: 'saveDraft'; draft: SavedDraft }
   | { type: 'deleteDraft'; draftId: string }
+  | { type: 'toggleSavedSong'; song: Song }
+  | { type: 'addGym'; gym: Gym }
   | { type: 'addFriend'; climberId: string }
   | { type: 'removeFriend'; climberId: string }
   | { type: 'joinGroup'; group: Group }
@@ -391,7 +503,6 @@ function updatePost(state: AppState, postId: string, change: (p: Post) => Post):
   return { ...state, posts: state.posts.map((p) => (p.id === postId ? change(p) : p)) };
 }
 
-/** Add a posted climb to the running session, else today's latest at that gym, else a new one. */
 /** The log entry for a posted climb: that many attempts, with the clip on the last one. */
 function problemFrom(post: Post, id: string): Problem {
   return {
@@ -405,6 +516,7 @@ function problemFrom(post: Post, id: string): Problem {
   };
 }
 
+/** Add a posted climb to the running session, else today's latest at that gym, else a new one. */
 function logPost(sessions: Session[], activeId: string | null, post: Post, problemId: string, sessionId: string): Session[] {
   const problem = problemFrom(post, problemId);
   const day = (ts: number) => new Date(ts).toDateString();
@@ -499,6 +611,12 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, drafts: [action.draft, ...withoutDraft(state, action.draft.id)] };
     case 'deleteDraft':
       return { ...state, drafts: withoutDraft(state, action.draftId) };
+    case 'toggleSavedSong': {
+      const others = state.savedSongs.filter((s) => s.songId !== action.song.songId);
+      return { ...state, savedSongs: others.length < state.savedSongs.length ? others : [action.song, ...others] };
+    }
+    case 'addGym':
+      return state.gyms.some((g) => g.id === action.gym.id) ? state : { ...state, gyms: [action.gym, ...state.gyms] };
     case 'addFriend':
       return action.climberId === ME || state.friendIds.includes(action.climberId)
         ? state

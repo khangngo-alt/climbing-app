@@ -1,9 +1,9 @@
 import { IconButton } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ClimberRow } from '../../components/ClimberRow';
-import { Chip } from '../../components/Chip';
 import { useDialog } from '../../components/Dialog';
-import { CLIMBERS, GYMS } from '../../data/seed';
+import { HomeGym } from '../../components/HomeGym';
+import { CLIMBERS } from '../../data/seed';
 import { useNow } from '../../hooks/useNow';
 import { computeStats, gradeLabel, plural, weekStart } from '../../lib/logic';
 import { useStore } from '../../lib/store';
@@ -18,17 +18,7 @@ export function GymSection() {
 
   return (
     <>
-      <p className="text-[13px] text-muted">Switch your home gym:</p>
-      <div className="flex flex-wrap gap-2">
-        {GYMS.map((g) => (
-          <Chip
-            key={g.id}
-            label={g.name}
-            selected={g.id === profile.gymId}
-            onClick={() => dispatch({ type: 'setProfile', profile: { ...profile, gymId: g.id } })}
-          />
-        ))}
-      </div>
+      <HomeGym />
 
       <h2 className="text-[17px] font-bold">On the wall this week</h2>
       <Card>
@@ -59,7 +49,9 @@ export function GymSection() {
           </ClimberRow>
         ))}
       </Card>
-      <p className="text-[13px] text-muted">Other climbers here are sample data until the app has accounts.</p>
+      <p className="text-[13px] text-muted">
+        {others.length > 0 ? 'Other climbers here are sample data until the app has accounts.' : 'You’re the first one here. Other people will show up once the app has accounts.'}
+      </p>
     </>
   );
 }

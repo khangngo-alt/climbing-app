@@ -1,5 +1,5 @@
 import { HOLD_COLORS } from '../data/holds';
-import { gymName } from '../data/seed';
+import { useGymName } from '../hooks/useGymName';
 import { climbName, clock, plural, triesToSend } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
@@ -9,6 +9,7 @@ import { Card } from './Card';
 import { useDialog } from './Dialog';
 
 export function SessionCard({ session }: { session: Session }) {
+  const gymName = useGymName();
   const { dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();

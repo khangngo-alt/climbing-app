@@ -3,7 +3,7 @@
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
 import { PillTabs } from '../components/SegmentedTabs';
-import { gymName } from '../data/seed';
+import { useGymName } from '../hooks/useGymName';
 import { computeStats, gradeLabel } from '../lib/logic';
 import { useNav, type HubSection } from '../lib/nav';
 import { useStore } from '../lib/store';
@@ -18,6 +18,7 @@ const SECTIONS: { id: HubSection; label: string }[] = [
 ];
 
 export function HubScreen() {
+  const gymName = useGymName();
   const { state } = useStore();
   const { hubSection, open, openHub } = useNav();
   const profile = state.profile!;

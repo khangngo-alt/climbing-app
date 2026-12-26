@@ -4,6 +4,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
 import { useDialog } from '../components/Dialog';
+import { GymPicker } from '../components/GymPicker';
 import { Screen } from '../components/Screen';
 import { UsernameField } from '../components/UsernameField';
 import { RULES } from '../data/rules';
@@ -29,7 +30,8 @@ export function Onboarding() {
       type: 'onboard',
       profile: { name: trimmed, username, bio: '', gymId },
       seedPosts: seedPosts(Date.now()),
-      friendIds: crewAt(gymId, CLIMBERS),
+      // nobody is at a real gym yet, so borrow a sample gym's climbers to start the feed
+      friendIds: crewAt(GYMS.some((g) => g.id === gymId) ? gymId : GYMS[0].id, CLIMBERS),
     });
   };
 
@@ -50,12 +52,7 @@ export function Onboarding() {
         <h2 className="text-[17px] font-bold">Username</h2>
         <UsernameField value={username} onChange={setOwnUsername} />
         <h2 className="text-[17px] font-bold">Home gym</h2>
-        <div className="flex flex-wrap gap-2">
-          {GYMS.map((g) => (
-            <Chip key={g.id} label={g.name} selected={g.id === gymId} onClick={() => setGymId(g.id)} />
-          ))}
-        </div>
-        <p className="text-[13px] text-muted">These gyms are made up for the prototype.</p>
+        <GymPicker selected={gymId} onSelect={setGymId} />
       </Card>
 
       <Card>

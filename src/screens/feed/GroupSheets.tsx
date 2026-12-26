@@ -7,7 +7,8 @@ import { Chip } from '../../components/Chip';
 import { ClimberRow, FriendButton } from '../../components/ClimberRow';
 import { useDialog } from '../../components/Dialog';
 import { Sheet } from '../../components/Sheet';
-import { CLIMBERS, gymName, PUBLIC_GROUPS } from '../../data/seed';
+import { CLIMBERS, PUBLIC_GROUPS } from '../../data/seed';
+import { useGymName } from '../../hooks/useGymName';
 import { useShare } from '../../hooks/useShare';
 import { cleanCode, CODE_LENGTH, isObjectionable, makeCode, makeId, plural } from '../../lib/logic';
 import { useNav } from '../../lib/nav';
@@ -25,7 +26,7 @@ export function GroupRow({ group }: { group: Group }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px]">{group.name}</p>
         <p className="truncate text-[13px] text-muted">
-          {gymName(group.gymId)} · {plural(group.memberIds.length + (joined ? 1 : 0), 'member')}
+          {useGymName()(group.gymId)} · {plural(group.memberIds.length + (joined ? 1 : 0), 'member')}
         </p>
       </div>
       {joined ? (

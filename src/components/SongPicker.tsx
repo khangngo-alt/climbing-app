@@ -1,11 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { LOOPS } from '../data/media';
-import { searchSongs } from '../lib/musicService';
+import { searchSongs, songList, type SongList } from '../lib/musicService';
+import { useStore } from '../lib/store';
 import type { LoopId, Music, Song } from '../types';
-import { IconButton } from './Button';
+import { Button, IconButton } from './Button';
 import { Icon } from './Icon';
+import { PillTabs } from './SegmentedTabs';
 import { SongScrubber } from './SongScrubber';
+
+type Tab = SongList | 'saved';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'recommended', label: 'Recommended' },
+  { id: 'trending', label: 'Trending' },
+  { id: 'saved', label: 'Saved' },
+];
 
 export type PickedSong = { song: Song; startTimeSec: number; durationSec: number };
 
@@ -20,6 +29,7 @@ export function SongPicker({
   onClose: () => void;
 }) {
   const [text, setText] = useState('');
+  const [tab, setTab] = useState<Tab>('recommended');
   const [chosen, setChosen] = useState<PickedSong | null>(picked);
   const [result, setResult] = useState<{ term: string; songs: Song[] | null } | null>(null);
   const term = text.trim();
@@ -40,45 +50,61 @@ export function SongPicker({
   }, [term]);
 
   const answer = result?.term === term ? result : null;
+  const pickSong = (song: Song) => setChosen({ song, startTimeSec: 0, durationSec: 30 });
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Add music" className="absolute inset-0 z-30 flex flex-col bg-canvas pt-safe">
-      <header className="flex min-h-13 items-center justify-between px-1">
-        {chosen ? <IconButton icon="back" label="Back to search" onClick={() => setChosen(null)} /> : <span className="size-11" />}
-        <h1 className="text-[17px] font-bold">{chosen ? 'Pick your moment' : 'Add music'}</h1>
-        <IconButton icon="close" label="Close music" onClick={onClose} />
-      </header>
-
       {chosen ? (
-        <SongScrubber
-          picked={chosen}
-          onDone={(next) => {
-            const { lengthSec: _, ...facts } = next.song;
-            onPick({ kind: 'song', ...facts, startTimeSec: next.startTimeSec, durationSec: next.durationSec }, next);
-          }}
-        />
+        <>
+          <header className="flex min-h-13 items-center justify-between px-1">
+            <IconButton icon="back" label="Back to search" onClick={() => setChosen(null)} />
+            <h1 className="text-[17px] font-bold">Pick your moment</h1>
+            <IconButton icon="close" label="Close music" onClick={onClose} />
+          </header>
+          <SongScrubber
+            picked={chosen}
+            onDone={(next) => {
+              const { lengthSec: _, ...facts } = next.song;
+              onPick({ kind: 'song', ...facts, startTimeSec: next.startTimeSec, durationSec: next.durationSec }, next);
+            }}
+          />
+        </>
       ) : (
         <>
-          <label className="mx-4 mb-2 flex min-h-11 items-center gap-2 rounded-xl bg-raised px-3 text-muted">
-            <Icon name="search" size={18} />
-            <input
-              type="search"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Songs or artists"
-              aria-label="Search songs"
-              autoCorrect="off"
-              autoFocus
-              className="min-w-0 flex-1 bg-transparent text-base text-chalk outline-none"
-            />
-          </label>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-8">
+          <div className="mb-2 flex items-center pr-1 pl-4">
+            <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-raised px-4 text-muted">
+              <Icon name="search" size={18} />
+              <input
+                type="search"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Search music"
+                aria-label="Search music"
+                autoCorrect="off"
+                className="min-w-0 flex-1 bg-transparent text-base text-chalk outline-none"
+              />
+            </label>
+            <IconButton icon="close" label="Close music" onClick={onClose} />
+          </div>
+          {!term && <PillTabs label="Music" tabs={TABS} selected={tab} onSelect={setTab} panelId="song-panel" />}
+          <div
+            key={term ? 'search' : tab}
+            id="song-panel"
+            role={term ? undefined : 'tabpanel'}
+            aria-labelledby={term ? undefined : `tab-${tab}`}
+            className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-8"
+          >
             {!term ? (
               <>
-                <h2 className="px-2 pt-2 pb-1 text-[13px] font-semibold text-muted">Topout originals</h2>
-                {(Object.keys(LOOPS) as LoopId[]).map((id) => (
-                  <Row key={id} title={LOOPS[id].title} detail={LOOPS[id].mood} onClick={() => onPick({ kind: 'loop', id }, null)} />
-                ))}
+                {tab === 'saved' ? <Saved onPick={pickSong} /> : <ReadyList key={tab} list={tab} onPick={pickSong} />}
+                {tab === 'recommended' && (
+                  <>
+                    <h2 className="px-2 pt-4 pb-1 text-[13px] font-semibold text-muted">Topout originals</h2>
+                    {(Object.keys(LOOPS) as LoopId[]).map((id) => (
+                      <Row key={id} title={LOOPS[id].title} detail={LOOPS[id].mood} onClick={() => onPick({ kind: 'loop', id }, null)} />
+                    ))}
+                  </>
+                )}
               </>
             ) : !answer ? (
               <Note>Searching…</Note>
@@ -87,21 +113,77 @@ export function SongPicker({
             ) : answer.songs.length === 0 ? (
               <Note>No songs found for “{term}”.</Note>
             ) : (
-              answer.songs.map((song) => (
-                <Row
-                  key={song.songId}
-                  title={song.title}
-                  detail={song.artist}
-                  artworkUrl={song.artworkUrl}
-                  onClick={() => setChosen({ song, startTimeSec: 0, durationSec: 30 })}
-                />
-              ))
+              <Songs songs={answer.songs} onPick={pickSong} />
             )}
           </div>
         </>
       )}
     </div>
   );
+}
+
+/** Recommended or trending songs, straight from Apple. */
+function ReadyList({ list, onPick }: { list: SongList; onPick: (song: Song) => void }) {
+  const [songs, setSongs] = useState<Song[] | null | undefined>(undefined); // null = couldn't load
+  const [tries, setTries] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    songList(list)
+      .catch(() => null)
+      .then((found) => current && setSongs(found));
+    return () => {
+      current = false;
+    };
+  }, [list, tries]);
+
+  if (songs === undefined) return <Note>Loading songs…</Note>;
+  if (songs === null || songs.length === 0) {
+    return (
+      <div className="flex flex-col items-center pb-6">
+        <Note>Couldn’t load songs from Apple Music.</Note>
+        <Button
+          onClick={() => {
+            setSongs(undefined);
+            setTries(tries + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return <Songs songs={songs} onPick={onPick} />;
+}
+
+function Saved({ onPick }: { onPick: (song: Song) => void }) {
+  const { savedSongs } = useStore().state;
+  return savedSongs.length === 0 ? (
+    <Note>Tap the heart on a song to keep it here for your next send.</Note>
+  ) : (
+    <Songs songs={savedSongs} onPick={onPick} />
+  );
+}
+
+function Songs({ songs, onPick }: { songs: Song[]; onPick: (song: Song) => void }) {
+  const { state, dispatch } = useStore();
+  return songs.map((song) => {
+    const saved = state.savedSongs.some((s) => s.songId === song.songId);
+    return (
+      <div key={song.songId} className="flex items-center">
+        <Row title={song.title} detail={song.artist} artworkUrl={song.artworkUrl} onClick={() => onPick(song)} />
+        <button
+          type="button"
+          aria-label={`Save ${song.title}`}
+          aria-pressed={saved}
+          onClick={() => dispatch({ type: 'toggleSavedSong', song })}
+          className={`flex size-11 shrink-0 items-center justify-center active:opacity-60 ${saved ? 'text-accent' : 'text-muted'}`}
+        >
+          <Icon name="like" size={20} filled={saved} />
+        </button>
+      </div>
+    );
+  });
 }
 
 function Note({ children }: { children: ReactNode }) {
@@ -114,7 +196,7 @@ function Note({ children }: { children: ReactNode }) {
 
 function Row({ title, detail, artworkUrl, onClick }: { title: string; detail: string; artworkUrl?: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-15 w-full items-center gap-3 rounded-xl px-2 text-left active:bg-raised">
+    <button type="button" onClick={onClick} className="flex min-h-15 w-full min-w-0 items-center gap-3 rounded-xl px-2 text-left active:bg-raised">
       {artworkUrl ? (
         <img src={artworkUrl} alt="" loading="lazy" className="size-12 shrink-0 rounded-lg bg-raised object-cover" />
       ) : (

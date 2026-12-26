@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { ClimberRow, FriendButton } from '../../components/ClimberRow';
 import { Sheet } from '../../components/Sheet';
-import { CLIMBERS, gymName, PUBLIC_GROUPS } from '../../data/seed';
+import { CLIMBERS, PUBLIC_GROUPS } from '../../data/seed';
+import { useGymName } from '../../hooks/useGymName';
 import { useShare } from '../../hooks/useShare';
 import { gradeLabel, plural } from '../../lib/logic';
 import { useNav } from '../../lib/nav';
@@ -12,6 +13,7 @@ import { useStore } from '../../lib/store';
 import { GroupRow } from './GroupSheets';
 
 export function FriendsSheet() {
+  const gymName = useGymName();
   const { state } = useStore();
   const nav = useNav();
   const share = useShare();
@@ -58,6 +60,7 @@ export function FriendsSheet() {
 }
 
 export function PeopleSheet() {
+  const gymName = useGymName();
   const { state } = useStore();
   const nav = useNav();
   const { gymId } = state.profile!;
@@ -77,11 +80,12 @@ export function PeopleSheet() {
             <FriendButton climber={c} />
           </ClimberRow>
         ))}
-      <h2 className="pt-1 text-[17px] font-bold">Public groups here</h2>
+      {locals.length === 0 && <p className="text-[15px] text-muted">Nobody else here yet. Invite the people you climb with.</p>}
+      {groups.length > 0 && <h2 className="pt-1 text-[17px] font-bold">Public groups here</h2>}
       {groups.map((g) => (
         <GroupRow key={g.id} group={g} />
       ))}
-      <p className="text-[13px] text-muted">Climbers and groups here are sample data until the app has accounts.</p>
+      {locals.length > 0 && <p className="text-[13px] text-muted">Climbers and groups here are sample data until the app has accounts.</p>}
     </Sheet>
   );
 }

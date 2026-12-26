@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  bandLevels,
   bestClip,
   clampSegment,
   cleanCode,
@@ -11,22 +12,30 @@ import {
   clock,
   computeStats,
   crewAt,
+  distanceKm,
+  distanceLabel,
   emptyState,
   gradeLabel,
   GRADES,
   isObjectionable,
   leaderboard,
+  likedBy,
   makeCode,
+  mixArtists,
   mostVisible,
   newAttempt,
   outcomeOf,
+  parseChart,
+  parseGyms,
   parseSongs,
   parseState,
+  postDate,
   reducer,
   referencedVideos,
   setOutcome,
   suggestUsername,
   triesToSend,
+  typedGym,
   usernameProblem,
   visiblePosts,
   weekStart,
@@ -34,7 +43,7 @@ import {
   weeklyClimbs,
   type Action,
 } from '../src/lib/logic.ts';
-import type { AppState, Climber, Group, Post, SavedDraft, Session } from '../src/types.ts';
+import type { AppState, Climber, Group, Post, SavedDraft, Session, Song } from '../src/types.ts';
 
 const run = (actions: Action[], from: AppState = emptyState) => actions.reduce(reducer, from);
 
@@ -388,4 +397,97 @@ test('editing a post never drops attempts logged since', () => {
   s = run([{ type: 'editPost', postId: 'x', changes: { ...post('x', 'me'), grade: 8, attempts: 9 } }], s);
   assert.equal(s.sessions[0].problems[0].attempts.length, 2);
   assert.equal(s.sessions[0].problems[0].grade, 8);
+});
+
+test('the likes line names a friend first and only counts real likes', () => {
+  const who = { friendIds: ['maya'], blockedIds: ['sam'] };
+  assert.equal(likedBy({ bumps: [] }, who), null);
+  assert.equal(likedBy({ bumps: ['sam'] }, who), null); // blocked
+  assert.deepEqual(likedBy({ bumps: ['jules', 'me', 'maya', 'sam'] }, who), { id: 'maya', others: 2 });
+  assert.deepEqual(likedBy({ bumps: ['jules', 'me'] }, who), { id: 'me', others: 1 });
+  assert.deepEqual(likedBy({ bumps: ['jules'] }, who), { id: 'jules', others: 0 });
+});
+
+test('post dates are relative for a week', () => {
+  const then = new Date(2026, 11, 26, 12).getTime();
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(postDate(then, then + 2 * 60 * 60 * 1000), '2h ago');
+  assert.equal(postDate(then, then + 6 * day), '6d ago');
+  assert.equal(postDate(then, then + 7 * day), 'Dec 26, 2026');
+});
+
+const row = (trackId: number, trackName: string, artistName: string) => ({
+  wrapperType: 'track', trackId, trackName, artistName, trackTimeMillis: 200000, previewUrl: `https://a.test/${trackId}`,
+});
+
+test('several artists become one mixed list', () => {
+  const data = {
+    results: [
+      { wrapperType: 'artist', artistName: 'Ada' },
+      row(1, 'One', 'Ada'), row(2, 'One (Remix)', 'Ada'), row(3, 'Guest', 'Someone'), row(4, 'Two', 'Ada & Bo'),
+      { wrapperType: 'artist', artistName: 'Bo' },
+      row(5, 'Three', 'Bo'),
+    ],
+  };
+  assert.deepEqual(mixArtists(data).map((s) => s.songId), ['1', '5', '4']);
+  assert.equal(mixArtists(data, 1).length, 2);
+  for (const bad of [null, {}, { results: [null, 3, row(9, 'Orphan', 'X')] }]) assert.deepEqual(mixArtists(bad), []);
+});
+
+test('the chart gives song ids in order, minus holiday music', () => {
+  const entry = (id: string, name: string, term: string) => ({
+    id: { attributes: { 'im:id': id } }, 'im:name': { label: name }, category: { attributes: { term } },
+  });
+  const entries = [entry('1', 'Loud', 'Rock'), entry('2', 'Bells', 'Holiday'), entry('3', 'Happy Xmas', 'Rock'), entry('4', 'Fast', 'Pop'), {}];
+  assert.deepEqual(parseChart({ feed: { entry: entries } }), ['1', '4']);
+  assert.deepEqual(parseChart({ feed: {} }), []);
+});
+
+test('beat levels follow each part of the sound', () => {
+  assert.deepEqual(bandLevels(new Uint8Array(256)), [0, 0, 0, 0]);
+  assert.deepEqual(bandLevels(new Uint8Array(256).fill(255)), [1, 1, 1, 1]);
+  const bass = bandLevels(new Uint8Array(256).fill(255, 0, 5));
+  assert.deepEqual(bass, [1, 0, 0, 0]);
+  assert.ok(bandLevels(new Uint8Array(8)).every((n) => n === 0)); // few bins: no dividing by zero
+});
+
+test('nearby gyms are sorted by distance, without duplicates or nameless places', () => {
+  const here = { lat: 42.36, lon: -71.06 };
+  const data = {
+    elements: [
+      { type: 'way', id: 1, center: { lat: 42.5, lon: -71.06 }, tags: { name: 'Far' } },
+      { type: 'node', id: 2, lat: 42.37, lon: -71.06, tags: { name: 'Near' } },
+      { type: 'way', id: 3, center: { lat: 42.3701, lon: -71.06 }, tags: { name: 'Near' } }, // same place, drawn twice
+      { type: 'node', id: 4, lat: 42.37, lon: -71.06, tags: {} },
+      { type: 'node', id: 5, tags: { name: 'Nowhere' } },
+    ],
+  };
+  const gyms = parseGyms(data, here);
+  assert.deepEqual(gyms.map((g) => [g.id, g.name]), [['osm-node-2', 'Near'], ['osm-way-1', 'Far']]);
+  assert.ok(Math.abs(gyms[0].km - 1.11) < 0.01);
+  assert.deepEqual(parseGyms(null, here), []);
+  assert.ok(Math.abs(distanceKm({ lat: 51.5, lon: 0 }, { lat: 48.86, lon: 2.35 }) - 338) < 5); // London to Paris
+  assert.deepEqual([distanceLabel(1.609344, true), distanceLabel(0.01, false), distanceLabel(32.4, false)], ['1.0 mi', '0.1 km', '32 km']);
+});
+
+test('saved songs and added gyms', () => {
+  const song: Song = { songId: '1', title: 'A', artist: 'B', artworkUrl: '', previewUrl: 'https://a.test/1', lengthSec: 200 };
+  const clip = { kind: 'saved' as const, name: 'keep.mp4' };
+  let s = run([
+    { type: 'addPost', post: { ...post('x', 'me'), video: clip } },
+    { type: 'toggleSavedSong', song },
+    { type: 'toggleSavedSong', song: { ...song, songId: '2' } },
+    { type: 'addGym', gym: typedGym('  My   Garage ') },
+    { type: 'addGym', gym: typedGym('my garage') },
+  ]);
+  assert.deepEqual(s.savedSongs.map((x) => x.songId), ['2', '1']);
+  assert.deepEqual(s.gyms, [{ id: 'typed-my garage', name: 'My Garage' }]);
+  s = run([{ type: 'toggleSavedSong', song }], s);
+  assert.deepEqual(s.savedSongs.map((x) => x.songId), ['2']);
+  assert.deepEqual([...referencedVideos(s)], ['keep.mp4']);
+  assert.deepEqual(parseState(JSON.stringify(s)), s);
+
+  // saved before these existed
+  const { savedSongs: _, gyms: __, ...old } = s;
+  assert.deepEqual([parseState(JSON.stringify(old))?.savedSongs, parseState(JSON.stringify(old))?.gyms], [[], []]);
 });

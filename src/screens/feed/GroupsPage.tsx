@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { Card } from '../../components/Card';
 import { Icon } from '../../components/Icon';
-import { CLIMBERS, climberName, gymName } from '../../data/seed';
+import { CLIMBERS, climberName } from '../../data/seed';
+import { useGymName } from '../../hooks/useGymName';
 import { useNow } from '../../hooks/useNow';
 import { leaderboard, ME, plural } from '../../lib/logic';
 import { useNav, type SheetName } from '../../lib/nav';
@@ -14,6 +15,7 @@ import { GroupRow } from './GroupSheets';
 const firstName = (name: string) => name.split(' ')[0];
 
 export function GroupsPage() {
+  const gymName = useGymName();
   const { state } = useStore();
   const nav = useNav();
   const openSheet = (name: SheetName) => nav.open({ kind: 'sheet', name });

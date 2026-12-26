@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
 
+import { CommentsSheet } from './components/CommentsSheet';
 import { DialogProvider } from './components/Dialog';
 import { DraftsSheet } from './components/DraftsSheet';
 import { PhoneFrame } from './components/PhoneFrame';
 import { TabBar } from './components/TabBar';
+import { ToastProvider } from './components/Toast';
 import { NavProvider, useNav, type SheetName } from './lib/nav';
 import { StoreProvider, useStore } from './lib/store';
 import { ClimbScreen } from './screens/ClimbScreen';
-import { CommentsScreen } from './screens/CommentsScreen';
 import { DetailsScreen } from './screens/DetailsScreen';
 import { EditProfileScreen } from './screens/EditProfileScreen';
 import { FriendsSheet, PeopleSheet } from './screens/feed/FriendSheets';
@@ -29,7 +30,7 @@ const SHEETS: Record<SheetName, ReactNode> = {
 
 function Main() {
   const { tab, overlay } = useNav();
-  const isSheet = overlay?.kind === 'sheet' || overlay?.kind === 'group';
+  const isSheet = overlay?.kind === 'sheet' || overlay?.kind === 'group' || overlay?.kind === 'comments';
   return (
     <>
       {/* invisible (not removed) under a full-screen overlay, so each tab keeps its scroll position */}
@@ -47,7 +48,7 @@ function Main() {
       {overlay?.kind === 'editProfile' && <EditProfileScreen />}
       {overlay?.kind === 'sheet' && SHEETS[overlay.name]}
       {overlay?.kind === 'group' && <GroupSheet groupId={overlay.groupId} />}
-      {overlay?.kind === 'comments' && <CommentsScreen postId={overlay.postId} />}
+      {overlay?.kind === 'comments' && <CommentsSheet postId={overlay.postId} />}
       {overlay?.kind === 'watch' && <WatchScreen video={overlay.video} title={overlay.title} />}
     </>
   );
@@ -69,7 +70,9 @@ export function App() {
     <PhoneFrame>
       <StoreProvider>
         <DialogProvider>
-          <Root />
+          <ToastProvider>
+            <Root />
+          </ToastProvider>
         </DialogProvider>
       </StoreProvider>
     </PhoneFrame>

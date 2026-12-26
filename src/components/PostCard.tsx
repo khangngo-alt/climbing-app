@@ -1,17 +1,20 @@
-import { HOLD_COLORS } from '../data/holds';
+import { useState } from 'react';
+
 import { LOOPS } from '../data/media';
-import { climberName, gymName } from '../data/seed';
+import { climberName, CLIMBERS } from '../data/seed';
+import { useGymName } from '../hooks/useGymName';
 import { useNow } from '../hooks/useNow';
-import { gradeLabel, ME, plural, timeAgo } from '../lib/logic';
+import { likedBy, ME, plural, postDate } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 import type { Post } from '../types';
 import { Avatar } from './Avatar';
 import { IconButton } from './Button';
 import { Card } from './Card';
+import { ClimbBadges } from './ClimbBadges';
 import { useDialog } from './Dialog';
 import { Icon } from './Icon';
-import { SongCredit } from './SongCredit';
+import { useToast } from './Toast';
 import { VideoClip } from './VideoClip';
 
 /** `autoplay`: this card is in the feed, where clips play by themselves as you scroll. */
@@ -19,17 +22,19 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
   const { state, dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();
+  const toast = useToast();
+  const [tapped, setTapped] = useState(false);
   const now = useNow();
   const mine = post.authorId === ME;
   const author = mine ? (state.profile?.name ?? 'You') : climberName(post.authorId);
   const tagged = (post.taggedIds ?? []).filter((id) => !state.blockedIds.includes(id));
-  const bumped = post.bumps.includes(ME);
+  const username = mine ? state.profile?.username : CLIMBERS.find((c) => c.id === post.authorId)?.username;
+  const gym = useGymName()(post.gymId);
+  const liked = post.bumps.includes(ME);
+  const likes = likedBy(post, state);
   const comments = post.comments.filter((c) => !state.blockedIds.includes(c.authorId)).length;
-  const result = post.sent
-    ? post.attempts === 1 ? 'Flash' : `Sent in ${post.attempts} tries`
-    : `Projecting · ${plural(post.attempts, 'try', 'tries')}`;
   const { music } = post;
-  // clips with music that plays show it in a badge on the video instead
+  // clips with music that plays name it on the video instead
   const musicLine =
     music.kind === 'tag'
       ? music.title
@@ -83,61 +88,85 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
         <Avatar name={author} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[17px] font-bold">{author}</p>
-          <p className="text-[13px] text-muted">
-            {gymName(post.gymId)} · {timeAgo(post.createdAt, now)}
+          <p className="truncate text-[13px] text-muted">
+            @{username}
+            {!post.video && ` · ${gym}`}
             {post.audience === 'me' && ' · Only you'}
           </p>
         </div>
         <IconButton icon="more" label={`Options for ${author}'s post`} onClick={openMenu} className="text-muted" />
       </div>
 
-      {post.video && (
+      {post.video ? (
         <VideoClip
           video={post.video}
-          music={post.music}
+          music={music}
           active={nav.activeClip === post.id}
           onActivate={() => nav.setActiveClip(post.id)}
           quiet={autoplay}
           watchId={autoplay ? post.id : undefined}
-        />
+          gym={gym}
+          height={400}
+        >
+          <ClimbBadges post={post} onVideo />
+        </VideoClip>
+      ) : (
+        <ClimbBadges post={post} />
       )}
 
-      <div className="flex items-center gap-2">
-        {post.color && <span className="size-3.5 rounded-full" style={{ background: HOLD_COLORS[post.color] }} />}
-        <span className="text-[17px] font-bold">{gradeLabel(post.grade)}</span>
-        <span className={`text-[13px] ${post.sent ? 'text-send' : 'text-muted'}`}>{result}</span>
-      </div>
-      {post.caption && <p className="text-[15px] leading-snug break-words">{post.caption}</p>}
-      {post.styles && post.styles.length > 0 && <p className="text-[13px] text-muted">{post.styles.join(' · ')}</p>}
-      {tagged.length > 0 && <p className="text-[13px] text-muted">With {tagged.map(climberName).join(', ')}</p>}
-      {musicLine && (
-        <p className="flex items-center gap-2 text-[13px] text-muted">
-          <Icon name="music" size={16} />
-          {musicLine}
+      <div className="flex flex-col gap-1.5">
+        <div className="-mx-2.5 flex">
+          <button
+            type="button"
+            aria-label="Like"
+            aria-pressed={liked}
+            onClick={() => {
+              setTapped(true);
+              dispatch({ type: 'toggleBump', postId: post.id });
+            }}
+            className={`flex size-11 items-center justify-center active:opacity-60 ${liked ? 'text-danger' : 'text-chalk'}`}
+          >
+            {/* only pops when you tap it, not when an already liked post appears */}
+            <span className={liked && tapped ? 'animate-pop motion-reduce:animate-none' : ''}>
+              <Icon name="like" size={25} filled={liked} />
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label={`Comments, ${comments}`}
+            onClick={() => nav.open({ kind: 'comments', postId: post.id })}
+            className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 text-[15px] active:opacity-60"
+          >
+            <Icon name="comment" size={24} />
+            {comments > 0 && comments}
+          </button>
+          <button
+            type="button"
+            aria-label="Share"
+            onClick={() => toast('Share to iMessage / Instagram — Coming Soon')}
+            className="flex size-11 items-center justify-center active:opacity-60"
+          >
+            <Icon name="send" size={23} />
+          </button>
+        </div>
+
+        <p className={`text-[14px] ${likes ? 'font-semibold' : 'text-muted'}`}>
+          {likes
+            ? `Liked by ${likes.id === ME ? 'you' : climberName(likes.id)}${likes.others > 0 ? ` and ${plural(likes.others, 'other')}` : ''}`
+            : 'Be the first to like this'}
         </p>
-      )}
-      {music.kind === 'song' && <SongCredit storeUrl={music.storeUrl} />}
-
-      <div className="flex gap-5">
-        <button
-          type="button"
-          aria-label={`Fist bump, ${post.bumps.length}`}
-          aria-pressed={bumped}
-          onClick={() => dispatch({ type: 'toggleBump', postId: post.id })}
-          className={`flex min-h-11 items-center gap-1.5 text-[15px] ${bumped ? 'text-accent' : 'text-muted'}`}
-        >
-          <Icon name="bump" filled={bumped} />
-          {post.bumps.length}
-        </button>
-        <button
-          type="button"
-          aria-label={`Comments, ${comments}`}
-          onClick={() => nav.open({ kind: 'comments', postId: post.id })}
-          className="flex min-h-11 items-center gap-1.5 text-[15px] text-muted"
-        >
-          <Icon name="comment" />
-          {comments}
-        </button>
+        {post.caption && <p className="text-[15px] leading-snug break-words">{post.caption}</p>}
+        {tagged.length > 0 && <p className="text-[13px] text-muted">With {tagged.map(climberName).join(', ')}</p>}
+        {musicLine && (
+          <p className="flex items-center gap-2 text-[13px] text-muted">
+            <Icon name="music" size={16} />
+            {musicLine}
+          </p>
+        )}
+        <p className="text-[13px] text-muted">
+          <time dateTime={new Date(post.createdAt).toISOString()}>{postDate(post.createdAt, now)}</time>
+          {post.attempts > 1 && ` · ${post.attempts} tries`}
+        </p>
       </div>
     </Card>
   );

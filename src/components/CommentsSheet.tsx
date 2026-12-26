@@ -1,16 +1,17 @@
 import { useState, type FormEvent } from 'react';
 
-import { Avatar } from '../components/Avatar';
-import { Button } from '../components/Button';
-import { useDialog } from '../components/Dialog';
-import { OverlayScreen } from '../components/Screen';
 import { climberName } from '../data/seed';
 import { useNow } from '../hooks/useNow';
 import { isObjectionable, makeId, ME, timeAgo } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
+import { Avatar } from './Avatar';
+import { Button } from './Button';
+import { useDialog } from './Dialog';
+import { Sheet } from './Sheet';
 
-export function CommentsScreen({ postId }: { postId: string }) {
+/** A drawer over the feed with everyone's comments on a post. */
+export function CommentsSheet({ postId }: { postId: string }) {
   const { state, dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();
@@ -34,7 +35,7 @@ export function CommentsScreen({ postId }: { postId: string }) {
   const remove = (commentId: string) => dispatch({ type: 'deleteComment', postId, commentId });
 
   return (
-    <OverlayScreen
+    <Sheet
       title="Comments"
       onClose={nav.close}
       footer={
@@ -84,6 +85,6 @@ export function CommentsScreen({ postId }: { postId: string }) {
           </div>
         );
       })}
-    </OverlayScreen>
+    </Sheet>
   );
 }
