@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+/* Design colors. Each one becomes classes such as bg-card, text-muted, border-line. */
+@theme {
+  --color-canvas: #101214;
+  --color-card: #1a1d21;
+  --color-raised: #252a30;
+  --color-line: #2e343b;
+  --color-chalk: #f4f1ea;
+  --color-muted: #9aa3ad;
+  --color-accent: #ff6b35;
+  --color-on-accent: #160a04;
+  --color-send: #3ddc97;
+  --color-danger: #ff5c72;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-chalk);
+    color-scheme: dark;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}

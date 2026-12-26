@@ -1,0 +1,45 @@
+// Simple 24x24 line icons, drawn here so we don't ship an icon font.
+const PATHS = {
+  feed: 'M4 5h16M4 12h16M4 19h10',
+  gym: 'M3 20l7-13 4 7 2-3 5 9z',
+  climb: 'M12 5v14M5 12h14',
+  log: 'M5 20V11M12 20V4M19 20v-6',
+  me: 'M4 21c0-4 4-6 8-6s8 2 8 6M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  bump: 'M6 11V8a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v6a7 7 0 0 1-7 7c-3 0-4-1-6-4l-2-3a2 2 0 0 1 3-2z',
+  comment: 'M4 5h16v11H9l-5 4z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zm11-2a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
+  close: 'M6 6l12 12M18 6L6 18',
+  flip: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5',
+  play: 'M8 5l11 7-11 7z',
+  trash: 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13',
+  undo: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2',
+};
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({
+  name,
+  size = 22,
+  filled = false,
+  className,
+}: {
+  name: IconName;
+  size?: number;
+  filled?: boolean;
+  className?: string;
+}) {
+  // draws in the current text color, so style it with text-* classes
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={`shrink-0 ${className ?? ''}`} aria-hidden="true">
+      <path
+        d={PATHS[name]}
+        stroke="currentColor"
+        strokeWidth={name === 'more' ? 3 : 2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </svg>
+  );
+}
