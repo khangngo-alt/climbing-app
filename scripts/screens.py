@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Photographs the main screens at two phone sizes, for a person (or Claude) to look over.
+
+  npm run build
+  python3 scripts/screens.py
+
+Writes dist/screenshots/sheet-iphone.png and sheet-small.png, plus each screen by itself.
+Uses the fake songs and gyms from e2e.py. It checks nothing on its own.
+"""
+import base64
+import subprocess
+import sys
+
+from playwright.sync_api import sync_playwright
+
+import e2e
+
+# name: width, height, status bar, home indicator
+SIZES = {"iphone": (390, 844, 59, 34), "small": (320, 568, 0, 0)}
+
+
+def shoot(size):
+    width, height, top, bottom = SIZES[size]
+    names, errors = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", args=[
+            "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
+        app = e2e.App(browser, "about:blank", errors, viewport={"width": width, "height": height},
+                      permissions=["camera", "microphone", "geolocation"], geolocation={"latitude": 40.7123, "longitude": -74.0067})
+        page = app.page
+        if top:
+            app.context.new_cdp_session(page).send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": top, "bottom": bottom}})
+        page.goto(e2e.serve())
+
+        def shot(name):
+            page.wait_for_timeout(600)  # let things finish sliding in
+            page.screenshot(path=str(e2e.SHOTS / f"{size}-{name}.png"))
+            names.append(name)
+
+        shot("onboarding")
+        app.onboard()
+        shot("feed")
+        app.button("Comments, 1").first.click()
+        shot("comments")
+        page.keyboard.press("Escape")
+        app.button("Comments, 0").first.click()
+        shot("comments-empty")
+        page.keyboard.press("Escape")
+        app.tab("Groups")
+        shot("groups")
+        app.tab("Gyms")
+        app.tap("Share Location to Find Nearby Gyms")
+        app.see("Corner Boulders")
+        shot("gyms")
+        app.tab("New climb")
+        shot("camera")
+        app.upload(e2e.long_clip())
+        shot("trim")
+        app.tap("Next")
+        app.button("Edit clip").wait_for()
+        shot("details")
+        app.tap("Add music")
+        app.see("Odd Beta One")
+        shot("music")
+        app.tap("Close music")
+        page.get_by_label("Caption").fill("Pumped but happy")
+        app.tap("Post Send")
+        app.tab("Me tab")
+        app.tap("Edit Profile")
+        page.get_by_label("Bio").fill("Slab lover. Projecting V6.")
+        shot("edit-profile")
+        app.tap("Save")
+        shot("profile")
+        app.tab("Me")
+        app.tap("Options for Khang's post", "Delete post", "Settings")
+        shot("settings")
+        app.tap("Recently Deleted")
+        shot("deleted")
+        app.tap("Back", "Privacy")
+        shot("privacy")
+        app.tap("Back", "Sign Out")
+        shot("sign-out")
+        app.tap("Sign out")
+        shot("welcome-back")
+
+        # all of them side by side
+        images = "".join(f'<img src="data:image/png;base64,{base64.b64encode((e2e.SHOTS / f"{size}-{n}.png").read_bytes()).decode()}">' for n in names)
+        per_row = 6
+        rows = -(-len(names) // per_row)
+        sheet = browser.new_page(viewport={"width": per_row * (width + 8), "height": rows * (height + 8)})
+        sheet.set_content(f"<style>body{{margin:0;display:flex;flex-wrap:wrap;gap:8px;background:#fff}}img{{width:{width}px;height:{height}px}}</style>{images}")
+        sheet.screenshot(path=str(e2e.SHOTS / f"sheet-{size}.png"))
+    print(size, "ok" if not errors else errors)
+
+
+if __name__ == "__main__":
+    e2e.SHOTS.mkdir(parents=True, exist_ok=True)
+    if len(sys.argv) > 1:
+        shoot(sys.argv[1])
+    else:
+        jobs = [subprocess.Popen([sys.executable, __file__, size]) for size in SIZES]
+        if any([job.wait() for job in jobs]):
+            sys.exit(1)

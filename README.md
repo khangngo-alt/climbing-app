@@ -66,7 +66,8 @@ After changing code: `npm run ios`, then press Run.
 - No accounts or server. Other climbers and public groups are sample data. Friends, groups, invite codes and reports stay on your phone, so a code from another phone won't work and usernames aren't unique across phones.
 - No timelapse and no app blocking (the thing that makes Latent useful).
 - Data is in browser storage, which iOS can clear when space is low. Move to Capacitor's Preferences and Filesystem plugins before real users.
-- `SUPPORT_EMAIL` in `src/data/rules.ts` is a placeholder.
+- `SUPPORT_EMAIL` and `DISCORD_URL` in `src/data/rules.ts` need real values. Until then Send Feedback and Join our Discord say "coming soon".
+- Signing out keeps everything on the phone and has no password, so it doesn't protect the data from someone holding it.
 
 ## From here to the App Store
 
@@ -82,11 +83,11 @@ Apple can reject apps that feel like a repackaged website (guideline 4.2), so na
 
 ## Claude Code setup (optional)
 
-Claude Code generally needs a paid Claude plan. If you use it, in order of value:
+Claude Code generally needs a paid Claude plan. The project already has:
 
-1. A `verify` skill (`.claude/skills/verify/SKILL.md`) that runs `npm run typecheck`, `npm test`, `npm run build` and `python3 scripts/e2e.py`.
-2. The context7 MCP server, for current library docs.
-3. A hook that type-checks after each edit.
-4. A privacy and security review subagent, once there is a server.
+- `/verify` (`.claude/skills/verify/SKILL.md`): type check, unit tests, build, browser flows and screenshots.
+- A hook (`.claude/settings.json`) that type-checks and runs the unit tests whenever Claude finishes. It needs `jq`, which recent versions of macOS include.
 
-`scripts/e2e.py` clicks through the whole app. It needs Google Chrome and `pip install playwright`.
+Worth adding: the context7 MCP server for current library docs, and a privacy and security reviewer once there is a server.
+
+`scripts/e2e.py` clicks through the whole app. It needs Google Chrome and Playwright; `/verify` sets Playwright up in `.venv`.
