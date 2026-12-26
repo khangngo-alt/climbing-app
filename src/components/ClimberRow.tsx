@@ -6,10 +6,10 @@ import { Avatar } from './Avatar';
 import { Button } from './Button';
 
 /** One person in a list, with room for a button on the right. */
-export function ClimberRow({ name, detail, children }: { name: string; detail: string; children?: ReactNode }) {
+export function ClimberRow({ name, detail, photo, children }: { name: string; detail: string; photo?: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-11 items-center gap-2.5">
-      <Avatar name={name} />
+      <Avatar name={name} photo={photo} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px]">{name}</p>
         <p className="truncate text-[13px] text-muted">{detail}</p>

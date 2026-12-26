@@ -41,7 +41,8 @@ export type Overlay =
   | { kind: 'capture' }
   | { kind: 'details'; draft: Draft }
   | { kind: 'comments'; postId: string }
-  | { kind: 'editProfile' }
+  | { kind: 'settings' }
+  | { kind: 'editProfile'; fromSettings?: boolean }
   | { kind: 'sheet'; name: SheetName }
   | { kind: 'group'; groupId: string }
   | { kind: 'watch'; video: VideoRef; title: string };
@@ -92,7 +93,7 @@ export function NavProvider({ initialTab, children }: { initialTab: Tab; childre
       setActiveClip(null); // stop whatever was playing underneath
       setOverlay(next);
     },
-    close: () => setOverlay(null),
+    close: () => setOverlay(overlay?.kind === 'editProfile' && overlay.fromSettings ? { kind: 'settings' } : null),
     feedTab,
     openFeed: (page) => {
       setFeedTab(page);

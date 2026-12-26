@@ -101,7 +101,7 @@ function Leaderboard() {
           return (
             <li key={row.id} aria-label={`${row.rank}. ${mine ? 'You' : name}: ${plural(row.climbs, 'climb')}`} className="flex items-center gap-2.5">
               <span className={`w-5 text-center text-[15px] font-extrabold tabular-nums ${row.rank === 1 ? 'text-accent' : 'text-muted'}`}>{row.rank}</span>
-              <Avatar name={name} size={32} />
+              <Avatar name={name} photo={mine ? state.profile!.photo : undefined} size={32} />
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2 text-[15px]">
                   <span className={`truncate ${mine ? 'font-bold' : ''}`}>{mine ? 'You' : name}</span>

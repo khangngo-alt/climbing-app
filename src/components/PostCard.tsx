@@ -4,7 +4,7 @@ import { LOOPS } from '../data/media';
 import { climberName, CLIMBERS } from '../data/seed';
 import { useGymName } from '../hooks/useGymName';
 import { useNow } from '../hooks/useNow';
-import { likedBy, ME, plural, postDate } from '../lib/logic';
+import { likedBy, ME, plural, postDate, TRASH_DAYS } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 import type { Post } from '../types';
@@ -55,13 +55,18 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
     });
   };
 
+  const remove = () => {
+    dispatch({ type: 'deletePost', postId: post.id, at: Date.now() });
+    toast(`Moved to Recently Deleted for ${TRASH_DAYS} days`);
+  };
+
   const openMenu = () =>
     dialog({
       title: mine ? 'Your post' : `${author}'s post`,
       choices: mine
         ? [
             { label: 'Edit post', kind: 'primary', onClick: edit },
-            { label: 'Delete post', kind: 'danger', onClick: () => dispatch({ type: 'deletePost', postId: post.id }) },
+            { label: 'Delete post', kind: 'danger', onClick: remove },
             { label: 'Cancel' },
           ]
         : [
@@ -85,7 +90,7 @@ export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: bo
   return (
     <Card>
       <div className="flex items-center gap-2">
-        <Avatar name={author} />
+        <Avatar name={author} photo={mine ? state.profile?.photo : undefined} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[17px] font-bold">{author}</p>
           <p className="truncate text-[13px] text-muted">

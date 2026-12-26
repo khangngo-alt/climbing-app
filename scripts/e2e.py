@@ -3,7 +3,7 @@
 
   npm run build
   python3 scripts/e2e.py            # needs: pip install playwright, and Google Chrome
-  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit or gyms
+  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit, gyms or settings
 
 The flows don't depend on each other, so by default they run at the same time.
 Apple's songs and the gym map are faked, so this works offline and never hits their limits.
@@ -22,6 +22,8 @@ import sys
 import threading
 from pathlib import Path
 from urllib.parse import unquote_plus
+
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = Path(os.environ.get("SHOTS", ROOT / "dist" / "screenshots"))
@@ -83,9 +85,8 @@ class App:
     """One browser window plus the shortcuts the flows use."""
 
     def __init__(self, browser, url, errors, init=None, storage=None, **context):
-        self.context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
-                                           storage_state=storage,
-                                           **{"permissions": ["camera", "microphone", "clipboard-read", "clipboard-write"], **context})
+        self.context = browser.new_context(device_scale_factor=2, storage_state=storage,
+                                           **{"viewport": {"width": 390, "height": 844}, "permissions": ["camera", "microphone", "clipboard-read", "clipboard-write"], **context})
         self.searches = []
         self.apple_down = False
         self.gym_requests = []
@@ -164,6 +165,17 @@ class App:
 
     def scroll_feed(self, top):
         self.page.get_by_role("tabpanel").evaluate("(el, top) => el.scrollTo(0, top)", top)
+
+    def drag_sheet(self, by):
+        """Drag the open sheet by its top. Down is positive."""
+        self.page.wait_for_timeout(300)  # let it finish sliding in
+        box = self.page.get_by_role("dialog").get_by_role("heading").first.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.page.mouse.move(x, y)
+        self.page.mouse.down()
+        self.page.mouse.move(x, y + by, steps=6)
+        self.page.mouse.up()
+        self.page.wait_for_timeout(300)
 
     def background(self, hidden):
         self.page.evaluate("""hidden => {
@@ -262,15 +274,38 @@ def feed(app, **_):
     app.see("Stealing this beta")
     app.see("Finally stuck the last move")  # a drawer, so the feed stays in view
     app.shot("comments")
+    sheet = page.get_by_role("dialog", name="Comments (1)")
+    share = lambda: sheet.bounding_box()["height"] / 844
+    assert 0.55 <= share() <= 0.6, share()
+    app.drag_sheet(-200)
+    assert share() > 0.9, "dragging up makes room"
+    app.drag_sheet(150)
+    assert 0.55 <= share() <= 0.6, "dragging down goes back to half first"
+    app.tap("Make bigger", "Make smaller")
+    expect(app.button("Like comment by Dev P.")).to_have_text("1")
+    app.tap("Like comment by Dev P.")
+    expect(app.button("Like comment by Dev P.")).to_have_text("2")
     assert app.playing() == [], "opening comments must stop sound"
     page.get_by_label("Comment", exact=True).fill("shit beta")
     app.tap("Send")
     app.see("Check your wording")
     app.tap("Edit")
     page.get_by_label("Comment", exact=True).fill("Huge send!")
-    app.tap("Send")
-    app.see("Huge send!")
-    app.tap("Close")
+    app.tap("Add 🔥", "Send")
+    app.see("Huge send!🔥")
+    app.tap("Options for comment by Khang", "Delete comment")
+    expect(page.get_by_text("Huge send!")).to_have_count(0)
+    app.drag_sheet(150)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.get_by_role("button", name=re.compile("^Comments")).nth(1).click()
+    app.see("No comments yet. Be the first.")
+    app.shot("comments-empty")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.get_by_role("button", name=re.compile("^Comments")).first.click()
+    page.mouse.click(195, 100)  # the dimmed part
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    app.scroll_feed(0)
     assert app.playing() == BOTH, "closing comments carries on"
     step("header buttons, like, share, badges, comments, word filter")
 
@@ -291,11 +326,9 @@ def feed(app, **_):
     expect(page.get_by_role("tab", name="Gym", exact=True)).to_have_attribute("aria-selected", "true")
     step("report, block, switch gyms, hub remembers its page")
 
-    app.tab("Me")
-    app.see("Blocked climbers")
-    app.tap("Unblock Sam T.")
-    expect(page.get_by_text("Blocked climbers")).to_have_count(0)
-    app.tap("Delete all my data", "Delete everything")
+    app.tap("Settings", "Blocked Accounts", "Unblock Sam T.")
+    app.see("You haven’t blocked anyone")
+    app.tap("Back", "Privacy", "Delete all my data", "Delete everything")
     app.see("Community rules")
     page.reload()
     app.see("Community rules")
@@ -911,7 +944,102 @@ def gyms(app, launch, **_):
     step("pick a gym for a climb and a session, names survive a reload")
 
 
-def run(name):
+@flow
+def settings(app, **_):
+    page = app.page
+    app.onboard()
+    app.tab("New climb")
+    app.upload(str(ROOT / "public" / "demo" / "slab.mp4"))
+    app.tap("Next")
+    page.get_by_label("Caption").fill("Delete me")
+    app.tap("Post Send")
+    app.see("Delete me")
+    app.tab("Me tab")
+    app.tap("Settings")
+    app.shot("settings")
+
+    def edit():
+        app.tap("Edit profile, Khang, @khang")
+
+    edit()
+    app.tap("Close")  # nothing changed
+    edit()
+    page.get_by_label("Email").fill("nope")
+    app.see("doesn’t look like an email")
+    expect(app.button("Save")).to_be_disabled()
+    page.get_by_label("Email").fill("k@example.com")
+    page.get_by_label("Phone Number").fill("12")
+    app.see("doesn’t look like a phone number")
+    page.get_by_label("Phone Number").fill("+1 (555) 010-0222")
+    with page.expect_file_chooser() as chooser:
+        app.tap("Change profile picture")
+    chooser.value.set_files(str(ROOT / "public" / "demo" / "cave.jpg"))
+    app.see("Change picture")
+    app.shot("edit-profile-photo")
+    app.tap("Close")
+    app.see("Discard your changes?")
+    app.tap("Keep editing", "Save")
+    app.see("Account / Preferences")  # back where it was opened from
+    profile = app.saved()["profile"]
+    assert profile["email"] == "k@example.com" and profile["phone"] == "+1 (555) 010-0222"
+    assert profile["photo"].startswith("data:image/jpeg") and len(profile["photo"]) < 80_000, len(profile["photo"])
+    edit()
+    app.tap("Change profile picture", "Remove picture", "Close", "Discard changes")
+    assert "photo" in app.saved()["profile"]
+    step("edit profile from settings: picture, email, phone")
+
+    for name, text in (("Notifications", "doesn’t send notifications yet"), ("Blocked Accounts", "haven’t blocked anyone"),
+                       ("Recently Deleted", "stay here for 30 days"), ("Help & Support", "Cheer people on")):
+        app.tap(name)
+        app.see(text)
+        app.tap("Back")
+    app.tap("Send Feedback")
+    app.see("Feedback is coming soon")
+    app.tap("Join our Discord")
+    app.see("Our Discord is coming soon")
+    app.tap("Back")
+    step("settings pages")
+
+    def delete():
+        app.tab("Me")
+        app.tap("Options for Khang's post", "Delete post")
+        app.see("Nothing shared yet")
+
+    delete()
+    page.reload()
+    app.tab("Me tab")
+    app.tap("Settings", "Recently Deleted")
+    app.see("30 days left")
+    app.shot("deleted")
+    app.tap("Restore V3", "Back", "Back")
+    app.tab("Feed tab")
+    app.see("Delete me")
+    app.playing()
+    assert app.videos()[0]["width"] > 0, "the clip must come back with its post"
+    app.tab("Me tab")
+    delete()
+    app.tap("Settings", "Recently Deleted", "Delete V3 forever", "Delete forever")
+    app.see("stay here for 30 days")
+    assert app.saved()["trash"] == [] and len(app.saved()["sessions"]) == 1, "the log keeps the climb"
+    app.tap("Back")
+    step("delete, restore with its clip, delete for good")
+
+    before = app.saved()
+    app.tap("Sign Out")
+    app.see("Are you sure you want to sign out?")
+    app.tap("Cancel")
+    app.tap("Sign Out", "Sign out")
+    app.see("Welcome back")
+    page.reload()
+    app.see("Welcome back")
+    app.shot("welcome-back")
+    app.tap("Sign back in")
+    app.see("Finally stuck the last move")
+    assert app.saved() == before, "signing out must not lose anything"
+    step("sign out, reload, sign back in")
+
+
+def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -919,7 +1047,11 @@ def run(name):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=os.environ.get("DIST", str(ROOT / "dist"))))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # set URL to test a running dev server instead of the built app
-    url = os.environ.get("URL", f"http://127.0.0.1:{server.server_port}/")
+    return os.environ.get("URL", f"http://127.0.0.1:{server.server_port}/")
+
+
+def run(name):
+    url = serve()
     errors = []
     with sync_playwright() as p:
         def launch(args, init=None, storage=None, **context):
@@ -933,7 +1065,6 @@ def run(name):
             app.page.screenshot(path=str(SHOTS / f"failed-{name}.png"))
             print("\n".join(dict.fromkeys(errors)))
             raise
-    server.shutdown()
     if errors:
         print("\nBrowser reported problems:")
         for e in dict.fromkeys(errors):
@@ -942,8 +1073,6 @@ def run(name):
 
 
 if __name__ == "__main__":
-    from playwright.sync_api import expect, sync_playwright
-
     SHOTS.mkdir(parents=True, exist_ok=True)
     if len(sys.argv) > 1:
         run(sys.argv[1])

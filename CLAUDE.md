@@ -14,11 +14,12 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
     # single test, by name pattern
     node --experimental-strip-types --test --test-name-pattern="streak" tests/logic.test.ts
 
-    # end-to-end click-through; needs Google Chrome and `pip install playwright`
-    npm run build && python3 scripts/e2e.py
-    URL=http://localhost:5173/ python3 scripts/e2e.py   # against a running dev server
+    # end-to-end click-through; needs Google Chrome and Playwright (the verify skill sets up .venv)
+    npm run build && .venv/bin/python scripts/e2e.py
+    .venv/bin/python scripts/screens.py                 # screenshots of the main screens at two phone sizes
+    URL=http://localhost:5173/ .venv/bin/python scripts/e2e.py   # against a running dev server
 
-There is no linter. The e2e script tests `dist/`, so rebuild first. It runs eight independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's songs and the gym map, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
+There is no linter. `/verify` runs every check, and a Stop hook in `.claude/settings.json` runs the type check and unit tests whenever Claude finishes. The e2e script tests `dist/`, so rebuild first. It runs nine independent flows at once (`.venv/bin/python scripts/e2e.py music` runs one), fakes Apple's songs and the gym map, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
 
 `npm run ios` (build, `cap sync`, open Xcode) only works after the one-time Capacitor setup in README.md; the Capacitor packages and `ios/` folder are not in the repo.
 
@@ -30,11 +31,15 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It runs eigh
 
 **Video.** State holds only a `VideoRef`: a bundled demo clip or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `referencedVideos`, or its clip can be deleted while still in use.
 
-**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, watch, editProfile, or a bottom `sheet`/`group`/`comments`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, watch, settings, editProfile, or a bottom `sheet`/`group`/`comments`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
 **Social features are local.** There is no server: friends, groups and invite codes live in `AppState`, and other climbers and public groups are samples in `src/data/seed.ts`. Friends shows posts from `friendIds` plus the user's own. The leaderboard mixes the user's real count with sample ones. Username uniqueness is checked against sample climbers only. UI copy says so; keep it honest. Notifications, messages and the Share button on posts are placeholders. Likes are stored as `Post.bumps` (they began as fist bumps).
 
 **Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
+
+**Deleting and signing out.** `deletePost` moves the user's post to `state.trash`, which `referencedVideos` counts, so its clip survives until `deleteForever` or `emptyOldTrash` (30 days, checked when the app opens). `signOut` only sets `signedOut`; nothing is erased, and `WelcomeBack` shows instead of the app. The support address and Discord link in `src/data/rules.ts` are unset, so the app says "coming soon".
+
+**Profile.** `photo` is a 256px JPEG data URL in state, not a file. `upgrade` must keep profile fields it doesn't know about.
 
 **Drafts.** `state.drafts` holds unposted climbs, and `referencedVideos` counts their clips. Posting a draft passes `draftId` to `postClimb`/`addPost`, so the draft goes in the same step the post appears; doing it in two steps could delete the clip.
 

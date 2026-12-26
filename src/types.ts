@@ -57,7 +57,7 @@ export type Session = {
   problems: Problem[];
 };
 
-export type Comment = { id: string; authorId: string; text: string; at: number };
+export type Comment = { id: string; authorId: string; text: string; at: number; likes?: string[] };
 
 export type Post = {
   id: string;
@@ -82,7 +82,19 @@ export type Post = {
 /** A gym you picked that isn't one of the samples. No position: only a real place's map id. */
 export type Gym = { id: string; name: string };
 
-export type Profile = { name: string; username: string; bio: string; gymId: string };
+export type Profile = {
+  name: string;
+  username: string;
+  bio: string;
+  gymId: string;
+  photo?: string; // a small square picture, as a data URL
+  // only ever kept on this phone, and shown to nobody else
+  email?: string;
+  phone?: string;
+};
+
+/** A post you deleted, kept for a while in case you want it back. */
+export type DeletedPost = { post: Post; deletedAt: number };
 
 export type Climber = {
   id: string;
@@ -130,4 +142,6 @@ export type AppState = {
   drafts: SavedDraft[];
   savedSongs: Song[];
   gyms: Gym[];
+  trash: DeletedPost[];
+  signedOut: boolean; // everything stays on the phone; you just see the welcome screen
 };

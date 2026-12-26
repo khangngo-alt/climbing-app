@@ -24,6 +24,7 @@ export function GymSection() {
       <Card>
         <ClimberRow
           name={`${profile.name} (you)`}
+          photo={profile.photo}
           detail={`${plural(thisWeek.sessions, 'session')}${thisWeek.hardest === null ? '' : ` · hardest ${gradeLabel(thisWeek.hardest)}`}`}
         />
         {others.map((c) => (

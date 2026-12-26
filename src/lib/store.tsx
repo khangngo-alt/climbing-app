@@ -38,6 +38,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     previousVideos.current = now;
   }, [state]);
 
+  // after the effect above, so clips of posts that expire here get cleaned up too
+  useEffect(() => dispatch({ type: 'emptyOldTrash', now: Date.now() }), []);
+
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 }
 

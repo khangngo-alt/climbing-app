@@ -44,7 +44,7 @@ export function seedPosts(now: number): Post[] {
       caption: 'Finally stuck the last move. Heel hook was the whole secret.',
       music: { kind: 'loop', id: 'send-train' }, video: { kind: 'demo', id: 'slab' },
       bumps: ['dev', 'noor'],
-      comments: [{ id: 'c1', authorId: 'dev', text: 'That heel! Stealing this beta.', at: now - hour }],
+      comments: [{ id: 'c1', authorId: 'dev', text: 'That heel! Stealing this beta.', at: now - hour, likes: ['maya'] }],
     },
     {
       id: 'seed-2', authorId: 'dev', gymId: 'harbor', createdAt: now - 20 * hour,

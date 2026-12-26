@@ -17,7 +17,9 @@ import { FeedScreen } from './screens/FeedScreen';
 import { HubScreen } from './screens/HubScreen';
 import { Onboarding } from './screens/Onboarding';
 import { RecorderScreen } from './screens/RecorderScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { WatchScreen } from './screens/WatchScreen';
+import { WelcomeBack } from './screens/WelcomeBack';
 
 const SHEETS: Record<SheetName, ReactNode> = {
   friends: <FriendsSheet />,
@@ -45,6 +47,7 @@ function Main() {
       {overlay?.kind === 'record' && <RecorderScreen problemId={overlay.problemId} />}
       {overlay?.kind === 'capture' && <RecorderScreen />}
       {overlay?.kind === 'details' && <DetailsScreen draft={overlay.draft} />}
+      {overlay?.kind === 'settings' && <SettingsScreen />}
       {overlay?.kind === 'editProfile' && <EditProfileScreen />}
       {overlay?.kind === 'sheet' && SHEETS[overlay.name]}
       {overlay?.kind === 'group' && <GroupSheet groupId={overlay.groupId} />}
@@ -57,6 +60,7 @@ function Main() {
 function Root() {
   const { state } = useStore();
   if (!state.profile) return <Onboarding />;
+  if (state.signedOut) return <WelcomeBack profile={state.profile} />;
   // reopening the app mid-session drops you straight back into it
   return (
     <NavProvider initialTab={state.activeSessionId ? 'climb' : 'feed'}>

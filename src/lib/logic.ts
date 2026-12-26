@@ -37,6 +37,8 @@ export const emptyState: AppState = {
   drafts: [],
   savedSongs: [],
   gyms: [],
+  trash: [],
+  signedOut: false,
 };
 
 export function makeId(): string {
@@ -221,6 +223,18 @@ export function usernameProblem(username: string, taken: string[]): string | nul
   if (isObjectionable(username)) return 'Pick a different username.';
   if (taken.some((t) => t.toLowerCase() === username)) return 'That username is taken.';
   return null;
+}
+
+/** What's wrong with an email address, or null if it's fine or empty. */
+export function emailProblem(email: string): string | null {
+  return email === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? null : 'That doesn’t look like an email address.';
+}
+
+/** What's wrong with a phone number, or null if it's fine or empty. */
+export function phoneProblem(phone: string): string | null {
+  if (phone === '') return null;
+  const digits = phone.replace(/\D/g, '').length;
+  return /^\+?[\d\s().-]+$/.test(phone) && digits >= 7 && digits <= 15 ? null : 'That doesn’t look like a phone number.';
 }
 
 /** A free username based on someone's name. */
@@ -433,6 +447,14 @@ export function visiblePosts(state: AppState, gymId: string | null): Post[] {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+export const TRASH_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+
+/** How long a deleted post has left, rounded up. 0 = time to go. */
+export function trashDaysLeft(deletedAt: number, now: number): number {
+  return Math.max(0, Math.ceil(TRASH_DAYS - (now - deletedAt) / DAY));
+}
+
 /** Names of saved video files that something still points at. */
 export function referencedVideos(state: AppState): Set<string> {
   const names = new Set<string>();
@@ -442,6 +464,7 @@ export function referencedVideos(state: AppState): Set<string> {
   state.sessions.forEach((s) => s.problems.forEach((p) => p.attempts.forEach((a) => add(a.video))));
   state.posts.forEach((p) => add(p.video));
   state.drafts.forEach((d) => add(d.video));
+  state.trash.forEach((t) => add(t.post.video));
   return names;
 }
 
@@ -476,13 +499,20 @@ export type Action =
   | { type: 'removeFriend'; climberId: string }
   | { type: 'joinGroup'; group: Group }
   | { type: 'leaveGroup'; groupId: string }
-  | { type: 'deletePost'; postId: string }
+  /** moves your post to the trash; its clip stays until it leaves there */
+  | { type: 'deletePost'; postId: string; at: number }
+  | { type: 'restorePost'; postId: string }
+  | { type: 'deleteForever'; postId: string }
+  | { type: 'emptyOldTrash'; now: number }
   | { type: 'toggleBump'; postId: string }
   | { type: 'addComment'; postId: string; comment: Comment }
   | { type: 'deleteComment'; postId: string; commentId: string }
+  | { type: 'toggleCommentLike'; postId: string; commentId: string }
   | { type: 'report'; postId: string }
   | { type: 'block'; climberId: string }
   | { type: 'unblock'; climberId: string }
+  | { type: 'signOut' }
+  | { type: 'signIn' }
   | { type: 'reset' };
 
 function updateActive(state: AppState, change: (s: Session) => Session): AppState {
@@ -531,6 +561,8 @@ function logPost(sessions: Session[], activeId: string | null, post: Post, probl
     ...sessions,
   ];
 }
+
+const toggleMe = (ids: string[]) => (ids.includes(ME) ? ids.filter((id) => id !== ME) : [...ids, ME]);
 
 const withoutDraft = (state: AppState, draftId?: string) => state.drafts.filter((d) => d.id !== draftId);
 
@@ -627,12 +659,32 @@ export function reducer(state: AppState, action: Action): AppState {
       return state.groups.some((g) => g.id === action.group.id) ? state : { ...state, groups: [action.group, ...state.groups] };
     case 'leaveGroup':
       return { ...state, groups: state.groups.filter((g) => g.id !== action.groupId) };
-    case 'deletePost':
-      return { ...state, posts: state.posts.filter((p) => p.id !== action.postId) };
+    case 'deletePost': {
+      const post = state.posts.find((p) => p.id === action.postId);
+      if (!post) return state;
+      return {
+        ...state,
+        posts: state.posts.filter((p) => p !== post),
+        trash: [{ post, deletedAt: action.at }, ...state.trash],
+      };
+    }
+    case 'restorePost': {
+      const found = state.trash.find((t) => t.post.id === action.postId);
+      if (!found) return state;
+      return { ...state, posts: [found.post, ...state.posts], trash: state.trash.filter((t) => t !== found) };
+    }
+    case 'deleteForever':
+      return { ...state, trash: state.trash.filter((t) => t.post.id !== action.postId) };
+    case 'emptyOldTrash': {
+      const trash = state.trash.filter((t) => trashDaysLeft(t.deletedAt, action.now) > 0);
+      return trash.length === state.trash.length ? state : { ...state, trash };
+    }
     case 'toggleBump':
+      return updatePost(state, action.postId, (p) => ({ ...p, bumps: toggleMe(p.bumps) }));
+    case 'toggleCommentLike':
       return updatePost(state, action.postId, (p) => ({
         ...p,
-        bumps: p.bumps.includes(ME) ? p.bumps.filter((id) => id !== ME) : [...p.bumps, ME],
+        comments: p.comments.map((c) => (c.id === action.commentId ? { ...c, likes: toggleMe(c.likes ?? []) } : c)),
       }));
     case 'addComment':
       return updatePost(state, action.postId, (p) => ({ ...p, comments: [...p.comments, action.comment] }));
@@ -655,6 +707,10 @@ export function reducer(state: AppState, action: Action): AppState {
           };
     case 'unblock':
       return { ...state, blockedIds: state.blockedIds.filter((id) => id !== action.climberId) };
+    case 'signOut':
+      return { ...state, signedOut: true };
+    case 'signIn':
+      return { ...state, signedOut: false };
     case 'reset':
       return emptyState;
   }
@@ -669,10 +725,10 @@ export function crewAt(gymId: string, climbers: Climber[]): string[] {
 function upgrade(old: Partial<AppState>, climbers: Climber[]): AppState {
   const state = { ...emptyState, ...old };
   if (!state.profile) return state;
-  const { name, gymId, username, bio } = state.profile as Partial<Profile> & Pick<Profile, 'name' | 'gymId'>;
+  const { name, gymId, username, bio, ...rest } = state.profile as Partial<Profile> & Pick<Profile, 'name' | 'gymId'>;
   return {
     ...state,
-    profile: { name, gymId, username: username ?? suggestUsername(name, climbers.map((c) => c.username)), bio: bio ?? '' },
+    profile: { ...rest, name, gymId, username: username ?? suggestUsername(name, climbers.map((c) => c.username)), bio: bio ?? '' },
     friendIds: old.friendIds ?? crewAt(gymId, climbers).filter((id) => !state.blockedIds.includes(id)),
   };
 }

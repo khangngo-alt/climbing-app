@@ -14,6 +14,7 @@ import {
   crewAt,
   distanceKm,
   distanceLabel,
+  emailProblem,
   emptyState,
   gradeLabel,
   GRADES,
@@ -29,11 +30,13 @@ import {
   parseGyms,
   parseSongs,
   parseState,
+  phoneProblem,
   postDate,
   reducer,
   referencedVideos,
   setOutcome,
   suggestUsername,
+  trashDaysLeft,
   triesToSend,
   typedGym,
   usernameProblem,
@@ -119,7 +122,7 @@ test('a clip stays referenced while a post or an attempt uses it', () => {
   assert.deepEqual(bestClip(s.sessions[0].problems[0]), video);
   s = run([{ type: 'addPost', post: { ...post('x', 'me'), video } }, { type: 'deleteProblem', problemId: 'p1' }], s);
   assert.ok(referencedVideos(s).has('a.mov'));
-  s = run([{ type: 'deletePost', postId: 'x' }], s);
+  s = run([{ type: 'deletePost', postId: 'x', at: 0 }, { type: 'deleteForever', postId: 'x' }], s);
   assert.equal(referencedVideos(s).size, 0);
 });
 
@@ -265,7 +268,7 @@ test('posting a climb logs it in the right session', () => {
 test('a trimmed clip is kept until both its post and its log entry are gone', () => {
   const video = { kind: 'saved' as const, name: 'cut.mp4', trim: { startSec: 1, endSec: 16 } };
   let s = run([{ type: 'postClimb', post: { ...post('x', 'me'), video }, problemId: 'p', sessionId: 's' }]);
-  s = run([{ type: 'deletePost', postId: 'x' }], s);
+  s = run([{ type: 'deletePost', postId: 'x', at: 0 }, { type: 'deleteForever', postId: 'x' }], s);
   assert.ok(referencedVideos(s).has('cut.mp4'));
   s = run([{ type: 'deleteSession', sessionId: 's' }], s);
   assert.equal(referencedVideos(s).size, 0);
@@ -490,4 +493,59 @@ test('saved songs and added gyms', () => {
   // saved before these existed
   const { savedSongs: _, gyms: __, ...old } = s;
   assert.deepEqual([parseState(JSON.stringify(old))?.savedSongs, parseState(JSON.stringify(old))?.gyms], [[], []]);
+});
+
+test('a deleted post keeps its clip until it leaves the trash', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const mine = (id: string): Post => ({ ...post(id, 'me'), video: { kind: 'saved', name: `${id}.mp4` } });
+  const clips = (s: AppState) => [...referencedVideos(s)].sort();
+  const s = run([
+    { type: 'addPost', post: mine('a') },
+    { type: 'addPost', post: mine('b') },
+    { type: 'deletePost', postId: 'a', at: 0 },
+    { type: 'deletePost', postId: 'b', at: 10 * day },
+    { type: 'deletePost', postId: 'gone', at: 0 },
+  ]);
+  assert.deepEqual([s.posts.length, s.trash.map((t) => t.post.id)], [0, ['b', 'a']]);
+  assert.deepEqual(clips(s), ['a.mp4', 'b.mp4']);
+
+  const restored = run([{ type: 'restorePost', postId: 'a' }, { type: 'restorePost', postId: 'a' }], s);
+  assert.deepEqual(restored.posts, [mine('a')]); // exactly as it was, and only once
+  assert.deepEqual(clips(restored), ['a.mp4', 'b.mp4']);
+
+  assert.deepEqual([trashDaysLeft(0, 0), trashDaysLeft(0, 29.5 * day), trashDaysLeft(0, 30 * day), trashDaysLeft(0, 99 * day)], [30, 1, 0, 0]);
+  assert.equal(run([{ type: 'emptyOldTrash', now: 29 * day }], s), s);
+  assert.deepEqual(clips(run([{ type: 'emptyOldTrash', now: 30 * day }], s)), ['b.mp4']);
+  assert.deepEqual(clips(run([{ type: 'deleteForever', postId: 'b' }], s)), ['a.mp4']);
+});
+
+test('liking a comment toggles, and leaves the others alone', () => {
+  const comment = (id: string) => ({ id, authorId: 'maya', text: 'hi', at: 1 });
+  const like: Action = { type: 'toggleCommentLike', postId: 'x', commentId: 'c1' };
+  const s = run([{ type: 'addPost', post: { ...post('x', 'me'), comments: [comment('c1'), comment('c2')] } }, like]);
+  assert.deepEqual(s.posts[0].comments.map((c) => c.likes), [['me'], undefined]);
+  assert.deepEqual(run([like], s).posts[0].comments[0].likes, []);
+});
+
+test('signing out hides everything and loses nothing', () => {
+  const s = started();
+  const out = run([{ type: 'signOut' }], s);
+  assert.deepEqual(out, { ...s, signedOut: true });
+  assert.deepEqual(parseState(JSON.stringify(out)), { ...out, ...parseState(JSON.stringify(out)), signedOut: true });
+  assert.deepEqual(run([{ type: 'signIn' }], out), s);
+});
+
+test('email and phone are optional but must look right', () => {
+  for (const ok of ['', 'a@b.co', 'first.last+tag@mail.example.com']) assert.equal(emailProblem(ok), null, ok);
+  for (const bad of ['a', 'a@b', 'a b@c.com', '@b.co']) assert.ok(emailProblem(bad), bad);
+  for (const ok of ['', '555 0100 22', '+1 (555) 010-0222', '+44 20 7946 0958']) assert.equal(phoneProblem(ok), null, ok);
+  for (const bad of ['123', 'call me', '1234567890123456', '555-0100 ext 5']) assert.ok(phoneProblem(bad), bad);
+});
+
+test('profile extras survive a reload, and older saves get an empty trash', () => {
+  const profile = { name: 'K', username: 'kay', bio: '', gymId: 'harbor', photo: 'data:image/jpeg;base64,x', email: 'a@b.co', phone: '5550100' };
+  const s = run([{ type: 'onboard', profile, seedPosts: [], friendIds: [] }]);
+  assert.deepEqual(parseState(JSON.stringify(s)), s);
+  const { trash: _, signedOut: __, ...old } = s;
+  assert.deepEqual(parseState(JSON.stringify(old)), s);
 });
