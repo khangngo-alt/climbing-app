@@ -1,8 +1,7 @@
-import { gymName } from '../data/seed';
 import { useStore } from '../lib/store';
 
-/** Turns a gym's id into its name, whether it's a sample or one you added. */
+/** Turns a gym's id into its name. */
 export function useGymName(): (id: string) => string {
   const { gyms } = useStore().state;
-  return (id) => gymName(id, gyms);
+  return (id) => (id ? (gyms.find((g) => g.id === id)?.name ?? 'Unknown gym') : 'No gym yet');
 }

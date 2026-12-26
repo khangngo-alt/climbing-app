@@ -237,7 +237,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
         <button
           type="button"
           onClick={() => setShowDrafts(true)}
-          className="absolute top-[calc(env(safe-area-inset-top)+68px)] left-1/2 z-10 min-h-11 -translate-x-1/2 rounded-full bg-black/65 px-4 text-[15px] font-semibold active:opacity-70"
+          className="absolute top-[calc(env(safe-area-inset-top)+68px)] left-1/2 z-10 min-h-11 -translate-x-1/2 rounded-full bg-black/65 px-4 text-[15px] font-semibold press"
         >
           Drafts ({state.drafts.length})
         </button>
@@ -293,7 +293,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
               aria-label={recording ? 'Stop recording' : 'Record'}
               disabled={!recording && (!ready || countdown !== null)}
               onClick={() => (recording ? camera.current?.stop() : delay === 0 ? void record() : setCountdown(delay))}
-              className="flex size-20 items-center justify-center justify-self-center rounded-full border-4 border-white active:opacity-70 disabled:opacity-40"
+              className="flex size-20 items-center justify-center justify-self-center rounded-full border-4 border-white press disabled:opacity-40"
             >
               <span
                 className={`bg-danger transition-all motion-reduce:transition-none ${recording ? 'size-8 rounded-lg' : 'size-15 rounded-full'}`}
@@ -336,7 +336,7 @@ function SideButton({ icon, label, live, onClick }: { icon: IconName; label: str
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-h-14 w-18 flex-col items-center justify-center gap-1 justify-self-center text-[13px] font-semibold active:opacity-60 ${
+      className={`flex min-h-14 w-18 flex-col items-center justify-center gap-1 justify-self-center text-[13px] font-semibold press ${
         live ? 'text-send' : 'text-white'
       }`}
     >

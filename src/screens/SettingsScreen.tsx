@@ -82,12 +82,12 @@ export function SettingsScreen() {
         type="button"
         aria-label={`Edit profile, ${profile.name}, @${profile.username}`}
         onClick={() => nav.open({ kind: 'editProfile', fromSettings: true })}
-        className="flex items-center gap-3.5 rounded-3xl border border-line/70 bg-card p-4 text-left active:opacity-70"
+        className="flex items-center gap-3.5 rounded-3xl border border-line bg-card p-4 text-left active:opacity-70"
       >
         <Avatar name={profile.name} photo={profile.photo} size={56} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[17px] font-bold">{profile.name}</span>
-          <span className="block truncate text-[15px] text-muted">@{profile.username}</span>
+          <span className="block truncate text-[15px] tracking-tight text-muted">@{profile.username}</span>
         </span>
         <Icon name="next" size={20} className="text-muted" />
       </button>
@@ -115,7 +115,7 @@ function Rows({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2 pt-1">
       <h2 className="px-1 text-[13px] font-semibold text-muted">{title}</h2>
-      <div className="flex flex-col divide-y divide-line/70 rounded-3xl border border-line/70 bg-card px-4">{children}</div>
+      <div className="flex flex-col divide-y divide-line rounded-3xl border border-line bg-card px-4">{children}</div>
     </section>
   );
 }
@@ -272,11 +272,11 @@ function Deleted({ item: { post, deletedAt } }: { item: DeletedPost }) {
               dispatch({ type: 'restorePost', postId: post.id });
               toast('Post restored');
             }}
-            className="min-h-11 pr-3 text-[15px] font-bold text-accent active:opacity-60"
+            className="min-h-11 pr-3 text-[15px] font-bold text-accent press"
           >
             Restore
           </button>
-          <button type="button" aria-label={`Delete ${name} forever`} onClick={forget} className="min-h-11 px-3 text-[15px] font-bold text-danger active:opacity-60">
+          <button type="button" aria-label={`Delete ${name} forever`} onClick={forget} className="min-h-11 px-3 text-[15px] font-bold text-danger press">
             Delete
           </button>
         </div>

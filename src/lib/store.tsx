@@ -3,7 +3,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useToast } from '../components/Toast';
-import { GYMS } from '../data/seed';
 import type { AppState } from '../types';
 import { removeFiles, uploadClip, UploadProblem } from './cloudClips';
 import { bringOver, leftBehind, opsFor } from './cloudMap';
@@ -139,7 +138,7 @@ export function StoreProvider({ uid = null, keep = true, children }: { uid?: str
         },
         bringOver: () => {
           const local = loadState(null);
-          change(bringOver(latest.current, local, GYMS, makeId, Date.now()));
+          change(bringOver(latest.current, local, makeId, Date.now()));
           saveState(null, leftBehind(local));
         },
       }

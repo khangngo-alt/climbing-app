@@ -84,7 +84,7 @@ export type Post = {
   comments: Comment[];
 };
 
-/** A gym you picked that isn't one of the samples. No position: only a real place's map id. */
+/** A gym you picked. No position: only a real place's map id. */
 export type Gym = { id: string; name: string };
 
 export type Profile = {

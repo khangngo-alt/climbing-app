@@ -100,7 +100,7 @@ export function EditProfileScreen() {
         </Button>
       }
     >
-      <button type="button" aria-label="Change profile picture" onClick={changePhoto} className="flex flex-col items-center gap-2 self-center p-1 active:opacity-70">
+      <button type="button" aria-label="Change profile picture" onClick={changePhoto} className="flex flex-col items-center gap-2 self-center p-1 press">
         <span className="relative">
           <Avatar name={name} photo={photo} size={104} />
           <span className="absolute right-0 bottom-0 flex size-8 items-center justify-center rounded-full border-2 border-canvas bg-accent text-on-accent">

@@ -22,7 +22,7 @@ export function PillTabs<T extends string>({ label, tabs, selected, onSelect, pa
           aria-selected={t.id === selected}
           aria-controls={panelId}
           onClick={() => onSelect(t.id)}
-          className="min-h-11 min-w-fit flex-1 p-1 text-sm font-semibold active:opacity-70"
+          className="min-h-11 min-w-fit flex-1 p-1 text-sm font-semibold press"
         >
           <span
             className={`flex h-9 items-center justify-center rounded-full px-2.5 transition-colors motion-reduce:transition-none ${

@@ -85,6 +85,23 @@ GYM_MAP = {"elements": [
 ]}
 
 
+SAMPLE_POSTS = [
+    {"id": "sample-1", "authorId": "maya", "hours": 2, "grade": 4, "color": "Yellow", "attempts": 6, "sent": True, "styles": ["Slab", "Crimpy"],
+     "caption": "Finally stuck the last move. Heel hook was the whole secret.", "music": {"kind": "loop", "id": "send-train"},
+     "video": {"kind": "demo", "id": "slab"}, "bumps": ["dev", "noor"],
+     "comments": [{"id": "c1", "authorId": "dev", "text": "That heel! Stealing this beta.", "at": 0, "likes": ["maya"]}]},
+    {"id": "sample-2", "authorId": "dev", "hours": 20, "grade": 6, "color": "Green", "attempts": 14, "sent": False, "styles": ["Cave", "Overhang", "Dyno"],
+     "caption": "Cave project, session three. Anyone have beta for the second dyno?", "music": {"kind": "none"},
+     "video": {"kind": "demo", "id": "cave"}, "bumps": ["maya"], "comments": []},
+    {"id": "sample-3", "authorId": "jules", "hours": 28, "grade": 3, "color": "Pink", "attempts": 1, "sent": True, "styles": ["Slopers"],
+     "caption": "Flashed the new arete set.", "music": {"kind": "loop", "id": "slab-flow"},
+     "video": {"kind": "demo", "id": "arete"}, "bumps": ["sam", "maya", "noor"], "comments": []},
+    {"id": "sample-4", "authorId": "noor", "hours": 50, "grade": 2, "color": "Blue", "attempts": 3, "sent": True, "styles": ["Slab"],
+     "caption": "First V2 outside my comfort zone.", "music": {"kind": "loop", "id": "warm-up"},
+     "video": {"kind": "demo", "id": "slab"}, "bumps": [], "comments": []},
+]
+
+
 class App:
     """One browser window plus the shortcuts the flows use."""
 
@@ -228,6 +245,21 @@ class App:
     def onboard(self, name="Khang"):
         self.page.get_by_label("Your name").fill(name)
         self.tap("I agree to these", "Start climbing")
+        self.add_samples()
+
+    def add_samples(self):
+        """The demo starts empty, so give it a gym and posts from other people to test with."""
+        self.see("Nothing here yet")
+        self.page.evaluate("""posts => {
+          const state = JSON.parse(localStorage.getItem('topout-state-v1'));
+          state.gyms.push({ id: 'typed-harbor', name: 'Harbor Boulders' });
+          state.profile.gymId ||= 'typed-harbor';
+          const hour = 3600_000;
+          state.posts = posts.map(({ hours, ...p }) => ({ ...p, gymId: 'typed-harbor', createdAt: Date.now() - hours * hour,
+            comments: p.comments.map((c) => ({ ...c, at: Date.now() - hour })) }));
+          localStorage.setItem('topout-state-v1', JSON.stringify(state));
+        }""", SAMPLE_POSTS)
+        self.page.reload()
         self.see("Finally stuck the last move")
 
     def upload(self, file):
@@ -254,7 +286,7 @@ def feed(app, **_):
     assert app.playing() == BOTH, "the top clip should play by itself, with its music"
     assert app.videos()[0]["muted"], "music replaces the clip's own sound"
     app.shot("feed")
-    app.scroll_feed(740)
+    app.scroll_feed(705)
     assert app.playing() == ["VIDEO"], "scrolling away stops the music; the next clip has none"
     assert app.videos()[0]["muted"]
     app.tap("Unmute clip")
@@ -274,6 +306,29 @@ def feed(app, **_):
     assert app.playing() == [], "a clip paused by hand stays paused"
     app.tap("Play")
     assert app.playing() == BOTH
+
+    like = app.button("Like").first
+    app.button("Pause").dblclick()
+    expect(page.locator("[data-burst=like]")).to_be_visible()
+    expect(like).to_have_attribute("aria-pressed", "true")
+    app.see("Liked by Dev P. and 2 others")
+    assert app.playing() == BOTH, "a double tap must not pause"
+    expect(page.locator("[data-burst]")).to_have_count(0)
+    app.button("Pause").dblclick()
+    expect(page.locator("[data-burst=unlike]")).to_be_visible()
+    expect(like).to_have_attribute("aria-pressed", "false")
+    app.button("Pause").click()
+    app.button("Play").dblclick()  # the first tap resumes, the second makes it a like
+    expect(like).to_have_attribute("aria-pressed", "true")
+    assert app.playing() == BOTH
+    app.button("Pause").dblclick()
+    expect(like).to_have_attribute("aria-pressed", "false")
+    app.button("Pause").focus()
+    page.keyboard.press("Enter")
+    expect(app.button("Play")).to_be_visible()  # keys pause at once
+    page.keyboard.press("Enter")
+    step("double-tap likes and unlikes; one tap still pauses")
+
     app.tab("Me tab")
     assert app.playing() == [], "changing tabs must stop sound"
     app.tab("Feed tab")
@@ -304,8 +359,8 @@ def feed(app, **_):
     app.shot("feed-toast")
     expect(page.get_by_text("Coming Soon")).to_have_count(0)  # goes away by itself
     for badge in ("Slab", "Crimpy", "V4", "Send"):
-        expect(page.locator("[data-clip=seed-1]").get_by_text(badge, exact=True)).to_be_visible()
-    expect(page.locator("[data-clip=seed-2]").get_by_text("+1", exact=True)).to_be_visible()  # three styles
+        expect(page.locator("[data-clip=sample-1]").get_by_text(badge, exact=True)).to_be_visible()
+    expect(page.locator("[data-clip=sample-2]").get_by_text("+1", exact=True)).to_be_visible()  # three styles
     expect(page.get_by_text("Harbor Boulders · Send Train – Topout").first).to_be_attached()
     expect(page.get_by_text("Listen on Apple Music")).to_have_count(0)
     page.get_by_role("button", name=re.compile("^Comments")).first.click()
@@ -358,17 +413,21 @@ def feed(app, **_):
     app.tab("Me tab")
     app.tab("Gym")
     app.see("Khang (you)")
-    app.tap("Elm Street Climbing")
-    app.see("Jules K.")
-    app.tap("Mystic Wall", "Options for Sam T.", "Block Sam T.")
-    expect(page.get_by_text("Sam T.")).to_have_count(0)
+    app.tap("Change home gym")
+    page.get_by_label("Search gyms").fill("Elm Street")
+    app.tap("Use “Elm Street” as my gym")
+    expect(page.get_by_role("heading", name="Elm Street")).to_be_visible()
+    expect(page.get_by_label("Search gyms")).to_have_count(0)  # folds away once you've picked
+    app.shot("gym-tab")
     app.tab("Feed tab")
+    app.tap("Options for Noor A.'s post", "Block Noor A.")
+    expect(page.get_by_text("Noor A.")).to_have_count(0)
     app.see("Finally stuck the last move")  # the feed follows friends, not your gym
     app.tab("Me tab")
     expect(page.get_by_role("tab", name="Gym", exact=True)).to_have_attribute("aria-selected", "true")
     step("report, block, switch gyms, hub remembers its page")
 
-    app.tap("Settings", "Blocked Accounts", "Unblock Sam T.")
+    app.tap("Settings", "Blocked Accounts", "Unblock Noor A.")
     app.see("You haven’t blocked anyone")
     app.tap("Back", "Privacy", "Delete all my data", "Delete everything")
     app.see("Community rules")
@@ -449,7 +508,7 @@ def sessions(app, **_):
     expect(page.get_by_label("Sessions: 1")).to_be_visible()
     expect(page.get_by_label("Highest V-Level: V5")).to_be_visible()
     expect(page.get_by_label("Sends: 1")).to_be_visible()
-    expect(page.get_by_label("Week streak: 1")).to_be_visible()
+    expect(page.get_by_text("streak")).to_have_count(0)
     app.shot("log")
     app.tap("Watch V5 Green try 3", "Play clip")
     assert app.playing() == ["VIDEO"]
@@ -458,10 +517,20 @@ def sessions(app, **_):
     step("demo clip, undo, end session, stats, history playback")
 
     app.tab("Me")
-    app.tap("Play clip")
-    assert "VIDEO" in app.playing()
+    app.tap("Open V5 Green, Send")
+    assert app.playing() == BOTH, "a climb opened from the grid plays with its music"
+    app.shot("climb-view")
+    app.button("Pause").dblclick()
+    app.see("Liked by you")
+    app.tap("Comments, 0")
+    app.see("No comments yet")
+    assert app.playing() == [], "comments stop the clip"
+    page.keyboard.press("Escape")
+    assert app.playing() == BOTH, "closing comments goes back to the climb"
+    app.tap("Close")
+    assert app.playing() == []
+    expect(app.button("Open V5 Green, Send")).to_be_visible()
     app.tab("Log")
-    assert app.playing() == [], "switching pages in the hub must stop sound"
     app.tab("New climb")
     app.tap("Session", "Start session", "End session")
     app.button("End session").last.click()
@@ -554,6 +623,7 @@ def capture(app, **_):
     app.tap("Use demo clip", "Next", "Post Send")
     app.see("just now · 2 tries")
     app.tab("Me tab")
+    app.tab("Log")
     expect(page.get_by_label("Sessions: 1")).to_be_visible()  # same day and gym
     expect(page.get_by_label("Sends: 2")).to_be_visible()
     expect(page.get_by_label("Flashes: 1")).to_be_visible()
@@ -703,7 +773,10 @@ def social(app, **_):
     expect(app.button("Start climbing")).to_be_disabled()
     username.fill("khang.n")
     app.tap("Start climbing")
-    step("pick a username")
+    app.see("Tap + to film your first climb")
+    assert app.saved()["posts"] == [] and app.saved()["gyms"] == [], "no made-up posts or gyms"
+    app.add_samples()
+    step("pick a username, start with an empty feed")
 
     app.tab("Groups")
     board = page.get_by_role("list")
@@ -730,8 +803,10 @@ def social(app, **_):
     app.tab("Groups")
     page.get_by_role("button", name="Meet New People").click()
     app.see("Climbers at Harbor Boulders")
-    app.see("Dawn Patrol")
+    app.see("Nobody else here yet")
     app.shot("people")
+    app.tap("Close")
+    page.get_by_role("button", name="Maya, Dev").click()
     app.tap("Remove Noor A.", "Close")
     expect(page.get_by_text("Noor A.")).to_have_count(0)
     app.tap("Create a Group")
@@ -829,9 +904,20 @@ def drafts(app, **_):
     step("save a draft, reload, resume")
 
     app.tab("Me tab")
+    draft = page.get_by_role("button", name=re.compile("^Open draft V6"))
+    expect(draft).to_contain_text("Draft")
+    app.shot("grid-draft")
+    draft.click()
+    app.tap("Finish and post", "Close")  # nothing changed, so back to the draft
+    app.tap("Delete draft")
+    app.tap("Cancel", "Close")
+    app.tab("Log")
     app.tap("Drafts (1)", "Resume draft V6", "V7", "Close")
     app.see("Save your changes?")
-    app.tap("Save draft", "OK", "Drafts (1)", "Resume draft V7", "Post Send")
+    app.tap("Save draft", "OK")
+    app.tab("Me")
+    page.get_by_role("button", name=re.compile("^Open draft V7")).click()
+    app.tap("Finish and post", "Post Send")
     app.see("Later")
     state = app.saved()
     assert state["drafts"] == [] and state["posts"][0]["grade"] == 7
@@ -841,8 +927,10 @@ def drafts(app, **_):
     app.playing()
     assert app.videos()[0]["width"] > 0, "the clip must outlive its draft"
     app.tab("Me tab")
+    expect(page.get_by_role("button", name=re.compile("^Open draft"))).to_have_count(0)
+    app.tab("Log")
     expect(page.get_by_label("Flashes: 1")).to_be_visible()
-    step("edit and post a draft")
+    step("edit and post a draft, from the grid and from the log")
 
     app.tab("New climb")
     app.tap("Use demo clip", "Next", "Save Draft", "OK")
@@ -875,7 +963,7 @@ def edit(app, **_):
     page.get_by_label("Caption").fill("First version")
     app.shot("edit-new")
     app.tap("Friends · 3 people", "Only me", "Post Send")
-    app.see("Only you")  # lands on the profile, where private posts show
+    app.button("Open V6, Send").wait_for()  # lands on the profile, where private posts show
     video = app.saved()["posts"][0]["video"]
     assert video["coverSec"] == 12 and abs(video["trim"]["endSec"] - 29) < 0.6, video
     app.tab("Feed tab")
@@ -886,16 +974,20 @@ def edit(app, **_):
     def reopen():
         app.tab("Me tab")
         app.tab("Me")
-        app.tap("Options for Khang's post", "Edit post")
+        app.button(re.compile("^Open V6")).click()
+        app.see("Only you")
+        app.tap("Options for your post", "Edit post")
         app.see("Edit climb")
 
     reopen()
     expect(app.button("Save Draft")).to_have_count(0)
     app.tap("Close")  # nothing changed, so nothing to ask
+    app.see("Only you")  # back on the climb it was opened from
+    app.tap("Close")
     reopen()
     app.tap("V8", "Close")
     app.see("Save your changes?")
-    app.tap("Discard changes")
+    app.tap("Discard changes", "Close")
     assert app.saved()["posts"][0]["grade"] == 6
     reopen()
     app.tap("V8", "Flash", "Only me", "Friends · 3 people")
@@ -904,6 +996,8 @@ def edit(app, **_):
     app.tap("Save changes")
     app.see("Second version")
     app.see("With Maya R.")
+    app.tap("Close")
+    app.button("Open V8, Flash").wait_for()
     expect(page.get_by_label("Highest V-Level: V8")).to_be_visible()  # the log follows
     app.tab("Log")
     expect(page.get_by_label("Flashes: 1")).to_be_visible()
@@ -920,19 +1014,20 @@ def edit(app, **_):
 def gyms(app, launch, **_):
     page = app.page
     # Playwright's default is to refuse location
-    app.tap("Share Location to Find Nearby Gyms")
+    app.tap("Find gyms near me")
     app.see("Location is off for Topout")
     assert app.gym_requests == []
     page.get_by_label("Search gyms").fill("  My  Garage Wall ")
     app.tap("Use “My Garage Wall” as my gym")
     expect(app.button("My Garage Wall")).to_have_attribute("aria-pressed", "true")
     app.shot("gym-typed")
-    app.onboard()  # sample friends still fill the feed
+    app.onboard()
     page.reload()
     app.tab("Me tab")
     app.see("My Garage Wall")
     app.tab("Gym")
-    app.see("You’re the first one here")
+    app.see("Just you for now")
+    app.tap("Change home gym")
     page.get_by_label("Search gyms").fill("shit gym")
     app.tap("Use “shit gym” as my gym")
     app.see("Check your wording")
@@ -943,11 +1038,12 @@ def gyms(app, launch, **_):
                   permissions=["geolocation", "camera", "microphone"])
     here.onboard()
     here.tab("Gyms")
+    here.tap("Change home gym")
     here.busy_gym_servers = 2
-    here.tap("Share Location to Find Nearby Gyms")
+    here.tap("Find gyms near me")
     here.see("isn’t answering right now")
     here.busy_gym_servers = 1
-    here.tap("Share Location to Find Nearby Gyms")
+    here.tap("Find gyms near me")
     near = here.page.get_by_role("region", name="Nearby gyms").get_by_role("button")
     expect(near).to_have_count(6)  # five, and a button for the rest
     expect(near.first).to_have_text(re.compile(r"Corner Boulders0\.\d (mi|km)"))
@@ -1048,8 +1144,8 @@ def settings(app, **_):
 
     def delete():
         app.tab("Me")
-        app.tap("Options for Khang's post", "Delete post")
-        app.see("Nothing shared yet")
+        app.tap("Open V3, Send", "Options for your post", "Delete post")
+        app.see("No climbs yet")
 
     delete()
     page.reload()
@@ -1130,9 +1226,23 @@ def cloud(launch, server, **_):
     ana.tap("Use “Granite Hall” as my gym", "Create account")
     ana.see("Nothing here yet")
     expect(page.get_by_text("Finally stuck the last move")).to_have_count(0)  # no sample people
+    server.hold()
+    page.reload()
+    page.locator("[data-skeleton]").first.wait_for()
+    expect(page.get_by_text("Nothing here yet")).to_have_count(0)
+    ana.shot("skeleton-feed")
+    ana.tab("Me tab")
+    page.locator("[data-skeleton]").first.wait_for()
+    expect(page.get_by_text("No climbs yet")).to_have_count(0)
+    ana.shot("skeleton-grid")
+    server.release()
+    ana.see("No climbs yet")
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+    ana.tab("Feed tab")
+    ana.see("Nothing here yet")
     me = next(p for p in db["profiles"] if p["username"] == "ana.l")
     assert me["full_name"] == "Ana Lima" and me["home_gym"] == "Granite Hall", me
-    step("sign up, taken username, home gym")
+    step("sign up, taken username, home gym, shimmers while loading")
 
     post_clip(ana, "First real send")
     ana.see("Everyone")
@@ -1165,8 +1275,9 @@ def cloud(launch, server, **_):
     bo.see("@ana.l")
     bo.playing()
     assert bo.videos()[0]["width"] > 0, "someone else can watch it"
-    bo.button("Like").first.click()
+    bo.button("Pause").first.dblclick()
     bo.see("Liked by you")
+    until(bo, lambda: len(db["likes"]) == 1, "double-tap like saved")
     bo.page.get_by_role("button", name=re.compile("^Comments")).first.click()
     bo.page.get_by_label("Comment", exact=True).fill("Strong!")
     bo.tap("Send")
@@ -1247,15 +1358,22 @@ def account(launch, server, **_):
     app.see("Confirm your email first")
     app.tap("OK")
     server.users["k@example.com"]["confirmed"] = True
+    server.hold()
     app.log_in("k@example.com")
+    page.locator("[data-skeleton]").first.wait_for()
+    app.shot("skeleton-opening")
+    server.release()
     app.see("Bring your climbs with you?")
     app.shot("cloud-bring-over")
     app.tap("Move them")
     app.tab("Me tab")
+    app.tab("Log")
     expect(page.get_by_label("Sends: 1")).to_be_visible()
     app.tab("Me")
+    app.tap("Open V3, Send")
     app.see("From the demo")
     app.see("Only you")
+    app.tap("Close")
     until(app, lambda: len(db["climbs"]) == 1 and len(db["sessions"]) == 1, "climbs moved")
     assert db["climbs"][0]["audience"] == "me" and db["climbs"][0]["gym_name"] == "Harbor Boulders"
     left = app.saved()
@@ -1289,7 +1407,7 @@ def account(launch, server, **_):
     step("edit profile on the server, taken username, picture")
 
     app.tab("Me")
-    app.tap("Options for Khang N's post", "Delete post")
+    app.tap("Open V3, Send", "Options for your post", "Delete post")
     until(app, lambda: db["climbs"][0]["deleted_at"], "post in the trash")
     page.reload()
     app.tab("Me tab")
@@ -1297,7 +1415,7 @@ def account(launch, server, **_):
     until(app, lambda: db["climbs"][0]["deleted_at"] is None, "post restored")
     app.tap("Back", "Back")
     app.tab("Me")
-    app.tap("Options for Khang N's post", "Delete post", "Settings", "Recently Deleted", "Delete V3 forever", "Delete forever")
+    app.tap("Open V3, Send", "Options for your post", "Delete post", "Settings", "Recently Deleted", "Delete V3 forever", "Delete forever")
     until(app, lambda: db["climbs"] == [], "post gone for good")
     app.tap("Back", "Back")
     step("delete, restore and delete for good on the server")
@@ -1313,7 +1431,7 @@ def account(launch, server, **_):
     page.reload()
     app.log_in("k@example.com")
     app.tab("Me tab")
-    app.tap("Drafts (1)", "Resume draft V3", "Play clip")
+    app.tap("Open draft V3, Send", "Finish and post", "Play clip")
     app.playing()
     assert app.videos()[0]["width"] > 0
     app.tap("Post Send")

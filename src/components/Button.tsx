@@ -38,7 +38,7 @@ export function Button({
       disabled={disabled}
       aria-label={ariaLabel}
       // 44px is Apple's minimum comfortable tap size
-      className={`flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-bold active:opacity-70 disabled:opacity-40 ${KINDS[kind]} ${className}`}
+      className={`flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-[15px] leading-tight font-bold press disabled:opacity-40 ${KINDS[kind]} ${className}`}
     >
       {icon && <Icon name={icon} size={18} />}
       {children}
@@ -62,7 +62,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       onClick={onClick}
-      className={`flex size-11 shrink-0 items-center justify-center active:opacity-60 ${className}`}
+      className={`flex size-11 shrink-0 items-center justify-center press ${className}`}
     >
       <Icon name={icon} />
     </button>

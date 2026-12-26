@@ -14,7 +14,7 @@ export function Chip({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${
+      className={`press flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ${
         selected ? 'bg-accent text-on-accent' : 'bg-raised text-chalk'
       }`}
     >

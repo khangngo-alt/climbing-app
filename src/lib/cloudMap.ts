@@ -531,10 +531,9 @@ export function hasOwnData(local: AppState): boolean {
  * Add your own things from this phone to an account. Posts come in as "Only me", because they were
  * made when nobody else could see them. Sample climbers and what they said stay behind.
  */
-export function bringOver(account: AppState, local: AppState, sampleGyms: Gym[], newId: () => string, now: number): AppState {
+export function bringOver(account: AppState, local: AppState, newId: () => string, now: number): AppState {
   const book = gymBook(account.gyms);
-  const names = [...local.gyms, ...sampleGyms];
-  const gym = (id: string) => book.idOf(names.find((g) => g.id === id)?.name ?? null);
+  const gym = (id: string) => book.idOf(local.gyms.find((g) => g.id === id)?.name ?? null);
   const posts = local.posts
     .filter((p) => p.authorId === ME)
     .map((p): Post => ({ ...p, id: newId(), gymId: gym(p.gymId), audience: 'me', taggedIds: [], bumps: [], comments: [] }));

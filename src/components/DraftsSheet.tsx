@@ -1,3 +1,4 @@
+import { useDraftActions } from '../hooks/useDraftActions';
 import { useNow } from '../hooks/useNow';
 import { useVideoSource } from '../hooks/useVideoSource';
 import { climbName, outcomeOf, timeAgo } from '../lib/logic';
@@ -6,7 +7,6 @@ import { useStore } from '../lib/store';
 import type { SavedDraft } from '../types';
 import { IconButton } from './Button';
 import { ClipThumb } from './ClipThumb';
-import { useDialog } from './Dialog';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
@@ -25,34 +25,17 @@ export function DraftsSheet({ onClose }: { onClose?: () => void }) {
 }
 
 function DraftRow({ draft }: { draft: SavedDraft }) {
-  const { dispatch } = useStore();
-  const nav = useNav();
-  const dialog = useDialog();
+  const { resume, remove } = useDraftActions();
   const now = useNow();
   const src = useVideoSource(draft.video);
   const name = climbName(draft);
-
-  const resume = () => {
-    const { id, savedAt: _, video, ...rest } = draft;
-    nav.open({ kind: 'details', draft: { ...rest, draftId: id, clip: video && { kind: 'ref', video } } });
-  };
-
-  const remove = () =>
-    dialog({
-      title: 'Delete this draft?',
-      message: draft.logged ? 'The attempts stay in your log.' : 'Its clip is deleted too.',
-      choices: [
-        { label: 'Delete draft', kind: 'danger', onClick: () => dispatch({ type: 'deleteDraft', draftId: draft.id }) },
-        { label: 'Cancel' },
-      ],
-    });
 
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
         aria-label={`Resume draft ${name}`}
-        onClick={resume}
+        onClick={() => resume(draft)}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left active:opacity-70"
       >
         <span className="relative flex h-18 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-raised text-muted">
@@ -66,7 +49,7 @@ function DraftRow({ draft }: { draft: SavedDraft }) {
           <span className="block text-[13px] text-muted">Saved {timeAgo(draft.savedAt, now)}</span>
         </span>
       </button>
-      <IconButton icon="trash" label={`Delete draft ${name}`} className="text-muted" onClick={remove} />
+      <IconButton icon="trash" label={`Delete draft ${name}`} className="text-muted" onClick={() => remove(draft)} />
     </div>
   );
 }

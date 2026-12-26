@@ -53,7 +53,7 @@ export function CommentsSheet({ postId }: { postId: string }) {
                 type="button"
                 aria-label={`Add ${e}`}
                 onClick={() => setDraft((text) => (text.length + e.length <= MAX_LENGTH ? text + e : text))}
-                className="flex h-11 min-w-0 flex-1 items-center justify-center text-[25px] active:scale-90"
+                className="flex h-11 min-w-0 flex-1 items-center justify-center text-[25px] press"
               >
                 {e}
               </button>
@@ -72,7 +72,7 @@ export function CommentsSheet({ postId }: { postId: string }) {
                 aria-label="Comment"
               />
               {draft.trim() && (
-                <button type="submit" className="min-h-11 rounded-full px-3 text-[15px] font-bold text-accent active:opacity-60">
+                <button type="submit" className="min-h-11 rounded-full px-3 text-[15px] font-bold text-accent press">
                   Send
                 </button>
               )}
@@ -121,7 +121,7 @@ export function CommentsSheet({ postId }: { postId: string }) {
                     aria-label={`Like comment by ${name}`}
                     aria-pressed={liked}
                     onClick={() => dispatch({ type: 'toggleCommentLike', postId, commentId: c.id })}
-                    className={`flex size-11 shrink-0 flex-col items-center justify-center active:opacity-60 ${liked ? 'text-danger' : 'text-muted'}`}
+                    className={`flex size-11 shrink-0 flex-col items-center justify-center press ${liked ? 'text-danger' : 'text-muted'}`}
                   >
                     <Icon name="like" size={18} filled={liked} />
                     {likes.length > 0 && <span className="text-[12px] tabular-nums">{likes.length}</span>}

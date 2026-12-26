@@ -1,14 +1,11 @@
-// Choose a gym: near you, typed by hand, or one of the samples.
+// Choose a gym: near you, or typed by hand.
 import { useState } from 'react';
 
-import { GYMS } from '../data/seed';
 import { findNearbyGyms, foundGyms, type GymProblem } from '../lib/gymService';
 import { distanceLabel, isObjectionable, typedGym } from '../lib/logic';
-import { useAccount } from '../lib/account';
 import { useStore } from '../lib/store';
 import type { Gym } from '../types';
 import { Button } from './Button';
-import { Chip } from './Chip';
 import { useDialog } from './Dialog';
 import { Icon } from './Icon';
 
@@ -35,8 +32,7 @@ export function GymPicker({ selected, onSelect }: { selected: string; onSelect: 
   const shown = showAll || wanted ? near : near.slice(0, SHORT);
   // ones you picked before, unless they're already in the list above
   const yours = matches(state.gyms.filter((g) => !shown.some((n) => n.id === g.id)));
-  const samples = useAccount().mode === 'demo' ? matches(GYMS) : [];
-  const known = [...near, ...yours, ...samples].some((g) => g.name.toLowerCase() === wanted);
+  const known = [...near, ...yours].some((g) => g.name.toLowerCase() === wanted);
 
   const search = async () => {
     setStatus('searching');
@@ -60,19 +56,8 @@ export function GymPicker({ selected, onSelect }: { selected: string; onSelect: 
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      {nearby === null && (
-        <>
-          <Button icon="pin" disabled={status === 'searching'} onClick={() => void search()}>
-            {status === 'searching' ? 'Finding gyms…' : 'Share Location to Find Nearby Gyms'}
-          </Button>
-          <p role="status" className="text-[13px] text-muted">
-            {status && status !== 'searching' ? PROBLEMS[status] : 'OpenStreetMap gets your approximate location, once. Topout doesn’t keep it.'}
-          </p>
-        </>
-      )}
-
-      <label className="flex min-h-11 items-center gap-2 rounded-xl bg-raised px-3 text-muted">
+    <div className="flex flex-col gap-3.5">
+      <label className="flex min-h-12 items-center gap-2.5 rounded-xl bg-raised px-3.5 text-muted">
         <Icon name="search" size={18} />
         <input
           type="search"
@@ -91,12 +76,25 @@ export function GymPicker({ selected, onSelect }: { selected: string; onSelect: 
         </Button>
       )}
 
+      {nearby === null && (
+        <div className="flex flex-col gap-2">
+          <Button icon="pin" disabled={status === 'searching'} onClick={() => void search()}>
+            {status === 'searching' ? 'Finding gyms…' : 'Find gyms near me'}
+          </Button>
+          <p role="status" className="px-1 text-center text-[13px] leading-snug text-muted">
+            {status && status !== 'searching' ? PROBLEMS[status] : 'OpenStreetMap gets your approximate location, once. Topout doesn’t keep it.'}
+          </p>
+        </div>
+      )}
+
       {yours.length > 0 && (
         <section aria-label="Your gyms" className="flex flex-col">
           <h3 className="text-[13px] font-semibold text-muted">Your gyms</h3>
-          {yours.map((g) => (
-            <GymRow key={g.id} name={g.name} on={g.id === selected} onClick={() => pick(g)} />
-          ))}
+          <div className="flex flex-col divide-y divide-line">
+            {yours.map((g) => (
+              <GymRow key={g.id} name={g.name} on={g.id === selected} onClick={() => pick(g)} />
+            ))}
+          </div>
         </section>
       )}
 
@@ -104,27 +102,18 @@ export function GymPicker({ selected, onSelect }: { selected: string; onSelect: 
         <section aria-label="Nearby gyms" className="flex flex-col">
           <h3 className="text-[13px] font-semibold text-muted">Near you</h3>
           {nearby.length === 0 && <p className="py-2 text-[15px]">No climbing gyms on the map within {miles ? '25 miles' : '40 km'}. Type yours above.</p>}
-          {shown.map((g) => (
-            <GymRow key={g.id} name={g.name} detail={distanceLabel(g.km, miles)} on={g.id === selected} onClick={() => pick(g)} />
-          ))}
+          <div className="flex flex-col divide-y divide-line">
+            {shown.map((g) => (
+              <GymRow key={g.id} name={g.name} detail={distanceLabel(g.km, miles)} on={g.id === selected} onClick={() => pick(g)} />
+            ))}
+          </div>
           {near.length > shown.length && (
-            <button type="button" onClick={() => setShowAll(true)} className="min-h-11 text-left text-[14px] font-semibold text-accent active:opacity-70">
+            <button type="button" onClick={() => setShowAll(true)} className="min-h-11 text-left text-[14px] font-semibold text-accent press">
               Show all {near.length}
             </button>
           )}
           {/* the map's license asks for this credit */}
           <p className="text-[12px] text-muted">Gyms © OpenStreetMap contributors</p>
-        </section>
-      )}
-
-      {samples.length > 0 && (
-        <section aria-label="Sample gyms" className="flex flex-col gap-2">
-          <h3 className="text-[13px] font-semibold text-muted">Sample gyms, made up for the prototype</h3>
-          <div className="flex flex-wrap gap-2">
-            {samples.map((g) => (
-              <Chip key={g.id} label={g.name} selected={g.id === selected} onClick={() => onSelect(g.id)} />
-            ))}
-          </div>
         </section>
       )}
     </div>
@@ -133,10 +122,10 @@ export function GymPicker({ selected, onSelect }: { selected: string; onSelect: 
 
 function GymRow({ name, detail, on, onClick }: { name: string; detail?: string; on: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className="flex min-h-12 items-center gap-2.5 text-left active:opacity-70">
+    <button type="button" aria-pressed={on} onClick={onClick} className="flex min-h-13 items-center gap-3 py-2 text-left active:opacity-70">
       <Icon name={on ? 'check' : 'pin'} size={18} className={on ? 'text-accent' : 'text-muted'} />
-      <span className={`min-w-0 flex-1 truncate text-[15px] ${on ? 'font-bold' : ''}`}>{name}</span>
-      {detail && <span className="text-[13px] text-muted tabular-nums">{detail}</span>}
+      <span className={`min-w-0 flex-1 text-[15px] leading-snug break-words ${on ? 'font-bold' : ''}`}>{name}</span>
+      {detail && <span className="shrink-0 text-[13px] whitespace-nowrap text-muted tabular-nums">{detail}</span>}
     </button>
   );
 }

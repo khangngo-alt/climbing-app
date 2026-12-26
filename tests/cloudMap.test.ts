@@ -213,7 +213,7 @@ test('bringing over what was on this phone', () => {
     gyms: [{ id: 'typed-garage', name: 'Garage' }],
   };
   assert.ok(hasOwnData(local));
-  const after = bringOver(state, local, [{ id: 'harbor', name: 'Harbor Boulders' }], makeId, 99);
+  const after = bringOver(state, { ...local, gyms: [...local.gyms, { id: 'harbor', name: 'Harbor Boulders' }] }, makeId, 99);
   assert.equal(after.posts.length, 1);
   assert.equal(after.posts[0].audience, 'me', 'nothing becomes public by itself');
   assert.deepEqual([after.posts[0].bumps, after.posts[0].taggedIds], [[], []]);

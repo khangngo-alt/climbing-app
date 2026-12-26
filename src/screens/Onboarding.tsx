@@ -8,9 +8,9 @@ import { GymPicker } from '../components/GymPicker';
 import { Screen } from '../components/Screen';
 import { UsernameField } from '../components/UsernameField';
 import { RULES } from '../data/rules';
-import { CLIMBERS, GYMS, seedPosts, TAKEN_USERNAMES } from '../data/seed';
+import { FIRST_FRIENDS, TAKEN_USERNAMES } from '../data/seed';
 import { useAccount } from '../lib/account';
-import { crewAt, isObjectionable, suggestUsername, usernameProblem } from '../lib/logic';
+import { isObjectionable, suggestUsername, usernameProblem } from '../lib/logic';
 import { useStore } from '../lib/store';
 
 /** The demo's first screen. With an account, AuthScreen does this job. */
@@ -20,7 +20,7 @@ export function Onboarding() {
   const dialog = useDialog();
   const [name, setName] = useState('');
   const [ownUsername, setOwnUsername] = useState<string | null>(null); // null until you edit the suggestion
-  const [gymId, setGymId] = useState(GYMS[0].id);
+  const [gymId, setGymId] = useState('');
   const [agreed, setAgreed] = useState(false);
   const trimmed = name.trim();
   const username = ownUsername ?? (trimmed ? suggestUsername(trimmed, TAKEN_USERNAMES) : '');
@@ -32,9 +32,8 @@ export function Onboarding() {
     dispatch({
       type: 'onboard',
       profile: { name: trimmed, username, bio: '', gymId },
-      seedPosts: seedPosts(Date.now()),
-      // nobody is at a real gym yet, so borrow a sample gym's climbers to start the feed
-      friendIds: crewAt(GYMS.some((g) => g.id === gymId) ? gymId : GYMS[0].id, CLIMBERS),
+      seedPosts: [],
+      friendIds: FIRST_FRIENDS,
     });
   };
 
@@ -54,7 +53,7 @@ export function Onboarding() {
         />
         <h2 className="text-[17px] font-bold">Username</h2>
         <UsernameField value={username} onChange={setOwnUsername} />
-        <h2 className="text-[17px] font-bold">Home gym</h2>
+        <h2 className="text-[17px] font-bold">Home gym (optional)</h2>
         <GymPicker selected={gymId} onSelect={setGymId} />
       </Card>
 

@@ -5,6 +5,7 @@ import { useDialog } from '../components/Dialog';
 import { HomeGym } from '../components/HomeGym';
 import { PostCard } from '../components/PostCard';
 import { SegmentedTabs } from '../components/SegmentedTabs';
+import { FeedSkeleton } from '../components/Skeleton';
 import { useActivePost } from '../hooks/useActivePost';
 import { ME, visiblePosts } from '../lib/logic';
 import { useNav, type FeedTab } from '../lib/nav';
@@ -71,12 +72,14 @@ function Friends() {
 
   return (
     <div ref={list} className="flex flex-col gap-3.5">
-      {!cloud && <p className="text-[13px] text-muted">Other climbers here are samples for now.</p>}
-      {posts.length === 0 ? (
+      {posts.length === 0 && cloud?.status === 'loading' ? (
+        <FeedSkeleton />
+      ) : posts.length === 0 ? (
         <Card>
           <h2 className="text-[17px] font-bold">Nothing here yet</h2>
-          <p className="text-[13px] text-muted">{cloud ? 'Tap + to film a climb and be the first to share one.' : 'Tap + to film a climb, or add friends to see theirs.'}</p>
-          <Button onClick={() => open({ kind: 'sheet', name: 'friends' })}>Find friends</Button>
+          <p className="text-[13px] text-muted">{cloud ? 'Tap + to film a climb and be the first to share one.' : 'Tap + to film your first climb. It shows up here.'}</p>
+          {/* the demo's sample climbers have nothing to show */}
+          {cloud && <Button onClick={() => open({ kind: 'sheet', name: 'friends' })}>Find friends</Button>}
         </Card>
       ) : (
         posts.map((post) => <PostCard key={post.id} post={post} autoplay />)

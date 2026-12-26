@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, type ReactNode } from 'react';
 
 import { Button } from '../components/Button';
 import { useDialog } from '../components/Dialog';
+import { FeedSkeleton, Skeleton } from '../components/Skeleton';
 import { useToast } from '../components/Toast';
 import { useAccount } from '../lib/account';
 import { hasOwnData } from '../lib/cloudMap';
@@ -31,7 +32,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
       </>
     );
   }
-  if (cloud!.status === 'loading') return <Splash><p role="status" className="text-[15px] text-muted">Loading your climbs…</p></Splash>;
+  if (cloud!.status === 'loading') return <Opening />;
   return (
     <Splash>
       <p role="status" className="max-w-80 text-[15px] text-muted">
@@ -44,6 +45,19 @@ export function CloudGate({ children }: { children: ReactNode }) {
         Sign out
       </Button>
     </Splash>
+  );
+}
+
+/** The feed's outline, while an account's first data is on its way. */
+function Opening() {
+  return (
+    <main className="flex h-full flex-col overflow-hidden pt-safe">
+      <p className="px-4 pt-3 pb-3.5 text-[30px] leading-none font-black tracking-tighter italic">Topout</p>
+      <Skeleton className="mx-4 h-11 shrink-0 rounded-full" />
+      <div className="mt-3 flex flex-col gap-3.5 p-4 pt-1">
+        <FeedSkeleton />
+      </div>
+    </main>
   );
 }
 

@@ -1,16 +1,36 @@
+import { useState } from 'react';
+
 import { DEMO_CLIPS } from '../data/media';
 import { useVideoSource } from '../hooks/useVideoSource';
 import type { VideoRef } from '../types';
+import { Skeleton } from './Skeleton';
 
-/** A still picture of a clip, filling its box. `src` comes from useVideoSource. */
+/** Does this clip have a ready-made picture, so showing it takes no video player? */
+export const hasPicture = (video: VideoRef) => (video.kind === 'demo' ? video.coverSec === undefined : video.kind === 'cloud' && video.poster !== undefined);
+
+/** A still picture of a clip, filling its box. It shimmers until it arrives. `src` comes from useVideoSource. */
 export function ClipThumb({ video, src, whole = false }: { video: VideoRef; src: string | null | undefined; whole?: boolean }) {
-  const look = `absolute inset-0 size-full ${whole ? 'object-contain' : 'object-cover'}`;
   // uploaded clips have a picture of their own, so a feed doesn't load every video
   const picture = video.kind === 'cloud' ? video.poster : undefined;
   const poster = useVideoSource(picture ? { kind: 'cloud', path: picture } : undefined);
-  if (video.kind === 'demo' && video.coverSec === undefined) return <img src={DEMO_CLIPS[video.id].poster} alt="" className={look} />;
-  if (picture && poster !== null) return poster ? <img src={poster} alt="" className={look} /> : null;
-  // show a frame from the video: the chosen cover, or just after the start
+  const [arrived, setArrived] = useState<string | null>(null);
+
+  const still = video.kind === 'demo' && video.coverSec === undefined ? DEMO_CLIPS[video.id].poster : picture && poster !== null ? poster : null;
+  // otherwise a frame from the video: the chosen cover, or just after the start
   const at = video.coverSec ?? (video.trim?.startSec ?? 0) + 0.1;
-  return src ? <video key={at} src={`${src}#t=${at}`} muted playsInline preload="metadata" className={look} /> : null;
+  const frame = still === null && src ? `${src}#t=${at}` : null;
+  const waiting = still === undefined || (still === null && src === undefined);
+  const showing = still ?? frame;
+  if (!waiting && !showing) return null; // gone
+
+  const look = `absolute inset-0 size-full ${whole ? 'object-contain' : 'object-cover'}`;
+  const done = () => setArrived(showing);
+  return (
+    <>
+      {(waiting || arrived !== showing) && <Skeleton className="absolute inset-0" />}
+      {still && <img key={still} src={still} alt="" onLoad={done} onError={done} className={`${look} ${arrived === still ? 'animate-appear motion-reduce:animate-none' : 'opacity-0'}`} />}
+      {/* never hidden while it loads: iPhones can draw the frame without saying so */}
+      {frame && <video key={frame} src={frame} muted playsInline preload="metadata" onLoadedMetadata={done} onError={done} className={look} />}
+    </>
+  );
 }

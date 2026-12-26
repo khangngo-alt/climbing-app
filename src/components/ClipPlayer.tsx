@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type RefObject } from 'react';
 
 import { isPlayable, playMusic, type MusicHandle } from '../lib/musicService';
 import type { Music, Trim } from '../types';
@@ -6,8 +6,18 @@ import { Icon } from './Icon';
 import { ClipTicker } from './ClipTicker';
 import { MusicBadge } from './MusicBadge';
 
+/** Two taps closer together than this are a double tap. */
+const DOUBLE_TAP_MS = 280;
+
+export type DoubleTap = {
+  /** when the clip was last tapped, kept by the parent so the tap that starts it counts too */
+  last: RefObject<number>;
+  onDoubleTap: () => void;
+};
+
 /**
- * Plays one clip on repeat, with optional music. Tap to pause. Music always replaces
+ * Plays one clip on repeat, with optional music. Tap to pause; with `double`, pausing waits
+ * a moment to see whether a second tap follows. Music always replaces
  * the clip's own sound. `quiet`: start without the clip's sound, and offer a button for it.
  */
 export function ClipPlayer({
@@ -17,6 +27,7 @@ export function ClipPlayer({
   quiet = false,
   whole = false,
   gym,
+  double,
 }: {
   src: string;
   trim?: Trim;
@@ -24,8 +35,9 @@ export function ClipPlayer({
   quiet?: boolean;
   /** show the whole picture, with bars if needed, instead of filling the box */
   whole?: boolean;
-  /** in a post: name the gym and music along the top, instead of a music badge */
+  /** in a post: name the gym ('' for none) and music along the top, instead of a music badge */
   gym?: string;
+  double?: DoubleTap;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const sound = useRef<MusicHandle | null>(null);
@@ -56,10 +68,30 @@ export function ClipPlayer({
     sound.current?.resume();
   };
 
-  const toggle = () => {
-    if (paused) resumeBoth();
-    else pauseBoth();
-    setPaused(!paused);
+  const pausing = useRef<number | undefined>(undefined); // a pause waiting to see if another tap follows
+  useEffect(() => () => clearTimeout(pausing.current), []);
+
+  const tap = (event: MouseEvent) => {
+    // a key press or a screen reader (no click count) isn't half of a double tap
+    const tapped = double && event.detail > 0 ? double : null;
+    if (tapped && event.timeStamp - tapped.last.current < DOUBLE_TAP_MS) {
+      clearTimeout(pausing.current);
+      tapped.last.current = 0;
+      tapped.onDoubleTap();
+      return;
+    }
+    if (tapped) tapped.last.current = event.timeStamp;
+    if (paused) {
+      resumeBoth();
+      setPaused(false);
+      return;
+    }
+    const pause = () => {
+      pauseBoth();
+      setPaused(true);
+    };
+    if (tapped) pausing.current = window.setTimeout(pause, DOUBLE_TAP_MS);
+    else pause();
   };
 
   useEffect(() => {
@@ -112,7 +144,7 @@ export function ClipPlayer({
 
   return (
     <div className="relative size-full">
-      <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={toggle} className="relative block size-full">
+      <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={tap} className="relative block size-full">
         <video
           ref={video}
           src={src}
@@ -133,7 +165,7 @@ export function ClipPlayer({
           </span>
         )}
       </button>
-      {gym ? (
+      {gym !== undefined ? (
         <ClipTicker gym={gym} music={playable} playing={!paused && !blocked} onUnblock={unblock} />
       ) : (
         playable && <MusicBadge music={playable} playing={!paused && !blocked} onUnblock={unblock} />

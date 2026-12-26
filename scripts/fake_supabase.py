@@ -37,7 +37,17 @@ class FakeSupabase:
         self.confirm_email = False
         self.down = False
         self.refuse_table = None
+        self.waiting = None  # hold(): requests for data that haven't been answered yet
         self.sockets = []
+
+    def hold(self):
+        """A slow connection: leave requests for data unanswered until release()."""
+        self.waiting = []
+
+    def release(self):
+        waiting, self.waiting = self.waiting, None
+        for route in waiting:
+            self._handle(route)
 
     def attach(self, context):
         for part in ("auth", "rest", "storage"):
@@ -84,6 +94,8 @@ class FakeSupabase:
             return route.abort()
         if request.method == "OPTIONS":
             return route.fulfill(status=204, headers=CORS)
+        if self.waiting is not None and "/rest/v1/" in request.url:
+            return self.waiting.append(route)
         url = urlsplit(request.url)
         path = unquote(url.path)
         query = parse_qsl(url.query, keep_blank_values=True)

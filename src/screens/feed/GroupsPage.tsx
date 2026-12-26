@@ -104,12 +104,12 @@ function Leaderboard() {
           const name = mine ? state.profile!.name : climberName(row.id);
           return (
             <li key={row.id} aria-label={`${row.rank}. ${mine ? 'You' : name}: ${plural(row.climbs, 'climb')}`} className="flex items-center gap-2.5">
-              <span className={`w-5 text-center text-[15px] font-extrabold tabular-nums ${row.rank === 1 ? 'text-accent' : 'text-muted'}`}>{row.rank}</span>
+              <span className={`w-5 text-center text-[15px] stat ${row.rank === 1 ? 'text-accent' : 'text-muted'}`}>{row.rank}</span>
               <Avatar name={name} photo={mine ? state.profile!.photo : find(row.id)?.photo} size={32} />
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2 text-[15px]">
                   <span className={`truncate ${mine ? 'font-bold' : ''}`}>{mine ? 'You' : name}</span>
-                  <span className="font-bold tabular-nums">{row.climbs}</span>
+                  <span className="stat">{row.climbs}</span>
                 </div>
                 <div className="mt-1 h-2 overflow-hidden rounded-full bg-raised">
                   <div
@@ -131,7 +131,7 @@ function Leaderboard() {
 
 function Tile({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-32 flex-col items-start gap-2 rounded-2xl bg-card p-3.5 text-left active:opacity-70">
+    <button type="button" onClick={onClick} className="flex min-h-32 flex-col items-start gap-2 rounded-2xl bg-card p-3.5 text-left press">
       {children}
     </button>
   );

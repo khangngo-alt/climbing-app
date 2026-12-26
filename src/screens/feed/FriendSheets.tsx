@@ -81,7 +81,7 @@ export function FriendsSheet() {
         </p>
       )}
       {shown.map((c) => (
-        <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={`@${c.username} · ${gymName(c.gymId)}`}>
+        <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={c.gymId ? `@${c.username} · ${gymName(c.gymId)}` : `@${c.username}`}>
           <FriendButton climber={c} />
         </ClimberRow>
       ))}

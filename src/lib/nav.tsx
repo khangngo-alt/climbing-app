@@ -6,7 +6,7 @@ import type { Audience, ClimbStyle, Music, Trim, VideoRef } from '../types';
 
 export type Tab = 'feed' | 'climb' | 'me';
 /** The pages inside the Me tab. */
-export type HubSection = 'log' | 'gym' | 'me';
+export type HubSection = 'me' | 'log' | 'gym';
 /** The pages inside the feed. */
 export type FeedTab = 'friends' | 'groups' | 'gyms';
 
@@ -36,6 +36,9 @@ export type Draft = {
 /** Panels that slide up over a tab, which stays visible behind them. */
 export type SheetName = 'friends' | 'people' | 'createGroup' | 'joinGroup' | 'findGroups' | 'drafts';
 
+/** One of your posts or drafts, filling the screen. */
+type ClimbOverlay = { kind: 'climb'; id: string };
+
 export type Overlay =
   | { kind: 'record'; problemId: string }
   | { kind: 'capture' }
@@ -45,7 +48,8 @@ export type Overlay =
   | { kind: 'editProfile'; fromSettings?: boolean }
   | { kind: 'sheet'; name: SheetName }
   | { kind: 'group'; groupId: string }
-  | { kind: 'watch'; video: VideoRef; title: string };
+  | { kind: 'watch'; video: VideoRef; title: string }
+  | ClimbOverlay;
 
 type Nav = {
   tab: Tab;
@@ -55,6 +59,8 @@ type Nav = {
   /** go to the Me tab, on this page */
   openHub: (section: HubSection) => void;
   overlay: Overlay | null;
+  /** the climb that comments or the editor were opened from; closing them goes back to it */
+  under: ClimbOverlay | null;
   open: (overlay: Overlay) => void;
   close: () => void;
   feedTab: FeedTab;
@@ -69,14 +75,16 @@ const NavContext = createContext<Nav | null>(null);
 
 export function NavProvider({ initialTab, children }: { initialTab: Tab; children: ReactNode }) {
   const [tab, setTab] = useState<Tab>(initialTab);
-  const [hubSection, setHubSection] = useState<HubSection>('log');
+  const [hubSection, setHubSection] = useState<HubSection>('me');
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [under, setUnder] = useState<ClimbOverlay | null>(null);
   const [feedTab, setFeedTab] = useState<FeedTab>('friends');
   const [activeClip, setActiveClip] = useState<string | null>(null);
 
   const goTo = (next: Tab) => {
     setActiveClip(null);
     setOverlay(null);
+    setUnder(null);
     setTab(next);
   };
 
@@ -89,11 +97,16 @@ export function NavProvider({ initialTab, children }: { initialTab: Tab; childre
       goTo('me');
     },
     overlay,
+    under,
     open: (next) => {
       setActiveClip(null); // stop whatever was playing underneath
+      setUnder(overlay?.kind === 'climb' && (next.kind === 'comments' || next.kind === 'details') ? overlay : null);
       setOverlay(next);
     },
-    close: () => setOverlay(overlay?.kind === 'editProfile' && overlay.fromSettings ? { kind: 'settings' } : null),
+    close: () => {
+      setOverlay(overlay?.kind === 'editProfile' && overlay.fromSettings ? { kind: 'settings' } : under);
+      setUnder(null);
+    },
     feedTab,
     openFeed: (page) => {
       setFeedTab(page);

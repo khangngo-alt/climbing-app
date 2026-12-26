@@ -1,4 +1,5 @@
 import { HOLD_COLORS } from '../data/holds';
+import { triesLook } from '../data/outcomes';
 import { useGymName } from '../hooks/useGymName';
 import { climbName, clock, plural, triesToSend } from '../lib/logic';
 import { useNav } from '../lib/nav';
@@ -48,7 +49,7 @@ export function SessionCard({ session }: { session: Session }) {
             <div className="flex items-center gap-2">
               {p.color && <span className="size-3 rounded-full" style={{ background: HOLD_COLORS[p.color] }} />}
               <span className="flex-1 text-[15px]">{name}</span>
-              <span className={`text-[13px] ${tries === null ? 'text-muted' : 'text-send'}`}>
+              <span className={`text-[13px] font-semibold ${triesLook(tries)}`}>
                 {tries === null ? plural(p.attempts.length, 'try', 'tries') : `sent on ${tries}`}
               </span>
             </div>

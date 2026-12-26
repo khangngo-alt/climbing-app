@@ -8,7 +8,6 @@ import { GymPicker } from '../components/GymPicker';
 import { ProblemCard } from '../components/ProblemCard';
 import { ProblemPicker } from '../components/ProblemPicker';
 import { Screen } from '../components/Screen';
-import { GYMS } from '../data/seed';
 import { useGymName } from '../hooks/useGymName';
 import { useNow } from '../hooks/useNow';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -25,7 +24,7 @@ export function ClimbScreen() {
 
 function StartSession() {
   const { state, dispatch } = useStore();
-  const [gymId, setGymId] = useState(state.profile?.gymId ?? GYMS[0].id);
+  const [gymId, setGymId] = useState(state.profile?.gymId ?? '');
 
   return (
     <Screen title="Climb">

@@ -7,7 +7,7 @@ export async function profilePhoto(file: Blob): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const draw = canvas.getContext('2d')!;
-  draw.fillStyle = '#252a30'; // behind see-through pictures, which JPEG can't store
+  draw.fillStyle = '#1c2230'; // behind see-through pictures, which JPEG can't store
   draw.fillRect(0, 0, SIZE, SIZE);
   draw.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, SIZE, SIZE);
   image.close();

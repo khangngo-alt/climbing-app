@@ -26,7 +26,7 @@ export function GymSection() {
         <ClimberRow
           name={`${profile.name} (you)`}
           photo={profile.photo}
-          detail={`${plural(thisWeek.sessions, 'session')}${thisWeek.hardest === null ? '' : ` · hardest ${gradeLabel(thisWeek.hardest)}`}`}
+          detail={thisWeek.sessions === 0 ? 'No climbs here yet this week' : `${plural(thisWeek.sessions, 'session')}${thisWeek.hardest === null ? '' : ` · hardest ${gradeLabel(thisWeek.hardest)}`}`}
         />
         {others.map((c) => (
           <ClimberRow
@@ -57,9 +57,7 @@ export function GymSection() {
           ? others.length > 0
             ? 'Climbers who picked this home gym. You see what they’ve shared, not their logs.'
             : 'You’re the first one here. Other people show up when they pick this home gym.'
-          : others.length > 0
-            ? 'Other climbers here are sample data for the demo.'
-            : 'You’re the first one here. Sample climbers are only at the sample gyms.'}
+          : 'Just you for now. Other people need an account.'}
       </p>
     </>
   );

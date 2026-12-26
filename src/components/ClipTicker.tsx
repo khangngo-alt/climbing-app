@@ -9,6 +9,7 @@ export function ClipTicker({
   playing,
   onUnblock,
 }: {
+  /** '' when nobody said */
   gym: string;
   music: PlayableMusic | null;
   playing: boolean;
@@ -16,12 +17,13 @@ export function ClipTicker({
   onUnblock?: () => void;
 }) {
   const song = music && (music.kind === 'song' ? `${music.title} – ${music.artist}` : `${LOOPS[music.id].title} – Topout`);
-  const text = song ? `${gym} · ${song}` : gym;
+  const text = [gym, song].filter(Boolean).join(' · ');
+  if (!text) return null;
   const pill = 'flex h-8 min-w-0 items-center overflow-hidden rounded-full border border-white/15 bg-black/70 text-[13px] font-semibold text-white backdrop-blur-md';
 
   if (onUnblock) {
     return (
-      <button type="button" onClick={onUnblock} className="absolute top-1.5 left-3 z-10 flex min-h-11 items-center gap-2">
+      <button type="button" onClick={onUnblock} className="absolute top-1.5 left-3 mt-(--clip-inset,0px) z-10 flex min-h-11 items-center gap-2">
         <span className={`${pill} px-3`}>Tap for sound</span>
         <BeatIcon playing={false} />
       </button>
@@ -29,7 +31,7 @@ export function ClipTicker({
   }
   return (
     // the right side is left free for the mute button
-    <span className={`pointer-events-none absolute top-3 left-3 z-10 flex gap-2 ${music ? 'right-3' : 'right-14'}`}>
+    <span className={`pointer-events-none absolute top-3 left-3 mt-(--clip-inset,0px) z-10 flex gap-2 ${music ? 'right-3' : 'right-14'}`}>
       <span className={`${pill} ${music ? 'flex-1' : ''}`}>
         {music && playing ? (
           <>

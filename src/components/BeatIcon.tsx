@@ -26,7 +26,7 @@ export function BeatIcon({ playing }: { playing: boolean }) {
         bar.style.transform = levels ? `scaleY(${Math.max(0.15, heights[i].height)})` : '';
       });
       const beat = levels ? (heights[0].height + heights[1].height) / 2 : 0.4;
-      el.style.boxShadow = `0 0 ${Math.round(beat * 22)}px rgb(255 107 53 / ${beat})`;
+      el.style.boxShadow = `0 0 ${Math.round(beat * 22)}px rgb(245 158 11 / ${beat})`;
       frame = requestAnimationFrame(draw);
     };
     let frame = requestAnimationFrame(draw);

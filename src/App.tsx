@@ -11,6 +11,7 @@ import { AccountProvider, useAccount } from './lib/account';
 import { StoreProvider, useStore } from './lib/store';
 import { AuthScreen } from './screens/AuthScreen';
 import { ClimbScreen } from './screens/ClimbScreen';
+import { ClimbView } from './screens/ClimbView';
 import { CloudGate, Splash } from './screens/CloudGate';
 import { DetailsScreen } from './screens/DetailsScreen';
 import { EditProfileScreen } from './screens/EditProfileScreen';
@@ -34,12 +35,13 @@ const SHEETS: Record<SheetName, ReactNode> = {
 };
 
 function Main() {
-  const { tab, overlay } = useNav();
+  const { tab, overlay, under } = useNav();
+  const climb = overlay?.kind === 'climb' ? overlay : under;
   const isSheet = overlay?.kind === 'sheet' || overlay?.kind === 'group' || overlay?.kind === 'comments';
   return (
     <>
       {/* invisible (not removed) under a full-screen overlay, so each tab keeps its scroll position */}
-      <div className={`relative h-full ${overlay && !isSheet ? 'invisible' : ''}`}>
+      <div className={`relative h-full ${overlay && (climb || !isSheet) ? 'invisible' : ''}`}>
         <main className="h-full">
           {tab === 'feed' && <FeedScreen />}
           {tab === 'climb' && <ClimbScreen />}
@@ -47,6 +49,8 @@ function Main() {
         </main>
         <TabBar />
       </div>
+      {/* stays put beneath its comments and the editor */}
+      {climb && <ClimbView key={climb.id} id={climb.id} onTop={climb === overlay} hidden={overlay?.kind === 'details'} />}
       {overlay?.kind === 'record' && <RecorderScreen problemId={overlay.problemId} />}
       {overlay?.kind === 'capture' && <RecorderScreen />}
       {overlay?.kind === 'details' && <DetailsScreen draft={overlay.draft} />}

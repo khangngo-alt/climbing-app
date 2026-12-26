@@ -14,7 +14,7 @@ export function WelcomeBack({ profile }: { profile: Profile }) {
       <Avatar name={profile.name} photo={profile.photo} size={96} />
       <div className="max-w-full">
         <h1 className="text-[22px] font-extrabold">Welcome back</h1>
-        <p className="truncate text-[15px] text-muted">@{profile.username}</p>
+        <p className="truncate text-[15px] tracking-tight text-muted">@{profile.username}</p>
       </div>
       <Button kind="primary" className="w-full max-w-80" onClick={() => dispatch({ type: 'signIn' })}>
         Sign back in

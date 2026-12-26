@@ -177,7 +177,7 @@ function Songs({ songs, onPick }: { songs: Song[]; onPick: (song: Song) => void 
           aria-label={`Save ${song.title}`}
           aria-pressed={saved}
           onClick={() => dispatch({ type: 'toggleSavedSong', song })}
-          className={`flex size-11 shrink-0 items-center justify-center active:opacity-60 ${saved ? 'text-accent' : 'text-muted'}`}
+          className={`flex size-11 shrink-0 items-center justify-center press ${saved ? 'text-accent' : 'text-muted'}`}
         >
           <Icon name="like" size={20} filled={saved} />
         </button>

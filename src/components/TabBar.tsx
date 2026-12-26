@@ -47,7 +47,7 @@ function Slot({ id, label, onClick, children }: { id: Tab; label: string; onClic
       aria-selected={selected}
       aria-label={label}
       onClick={onClick}
-      className={`flex min-h-12 w-20 items-center justify-center active:opacity-70 ${
+      className={`flex min-h-12 w-20 items-center justify-center press ${
         selected ? 'text-accent' : 'text-chalk/75'
       }`}
     >

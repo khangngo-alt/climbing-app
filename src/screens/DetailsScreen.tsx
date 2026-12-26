@@ -12,6 +12,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { SongPicker, type PickedSong } from '../components/SongPicker';
 import { HOLD_COLORS } from '../data/holds';
+import { OUTCOME_LOOK } from '../data/outcomes';
 import { LOOPS } from '../data/media';
 import { STYLES } from '../data/styles';
 import { useBlobUrl } from '../hooks/useBlobUrl';
@@ -170,7 +171,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         },
       });
       nav.close();
-      dialog({ title: 'Draft saved', message: 'Find it on the + screen or in your Log.', choices: [{ label: 'OK' }] });
+      dialog({ title: 'Draft saved', message: 'Find it on the + screen or on your profile.', choices: [{ label: 'OK' }] });
     });
 
   const submit = () => {
@@ -213,7 +214,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
           {editing ? 'Edit climb' : 'New climb'}
           <span className="text-accent">.</span>
         </h1>
-        <button type="button" aria-label="Close" onClick={close} className="absolute right-2 flex size-11 items-center justify-center active:opacity-60">
+        <button type="button" aria-label="Close" onClick={close} className="absolute right-2 flex size-11 items-center justify-center press">
           <Icon name="close" />
         </button>
       </header>
@@ -222,7 +223,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         {/* the clip */}
         <div className="relative mx-auto aspect-4/5 w-[56%] min-w-50 overflow-hidden rounded-3xl border border-white/10 bg-black">
           {!shown ? (
-            <button type="button" onClick={() => picker.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 bg-card text-[15px] font-semibold text-muted active:opacity-70">
+            <button type="button" onClick={() => picker.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 bg-card text-[15px] font-semibold text-muted press">
               <Icon name="gallery" size={28} />
               Add a clip
             </button>
@@ -267,17 +268,17 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         <div role="group" aria-label="Attempts" className="flex items-center justify-center gap-1 text-muted">
           <Step icon="minus" label="Fewer attempts" disabled={result.attempts <= fewest} onClick={() => setResult({ ...result, attempts: result.attempts - 1 })} />
           <p className="min-w-44 text-center font-mono text-[14px] uppercase">
-            {OUTCOME_WORDS[outcome]} – <output aria-label="Attempt count">{result.attempts}</output> {tries}
+            <span className={OUTCOME_LOOK[outcome].text}>{OUTCOME_WORDS[outcome]}</span> – <output aria-label="Attempt count">{result.attempts}</output> {tries}
           </p>
           {/* one more try than a flash is a send, which outcomeOf works out */}
           <Step icon="climb" label="More attempts" disabled={result.attempts >= MAX_ATTEMPTS} onClick={() => setResult({ ...result, attempts: result.attempts + 1 })} />
         </div>
 
         {/* everything else */}
-        <div className="mt-3 flex flex-col divide-y divide-line/70 rounded-3xl border border-line/70 bg-card px-4">
+        <div className="mt-3 flex flex-col divide-y divide-line rounded-3xl border border-line bg-card px-4">
           <TagRow icon="check" label="Outcome">
             {OUTCOMES.map((o) => (
-              <Tag key={o} label={o} on={o === outcome} onClick={() => setResult(setOutcome(o, result.attempts))} />
+              <Tag key={o} label={o} on={o === outcome} look={OUTCOME_LOOK[o].tag} onClick={() => setResult(setOutcome(o, result.attempts))} />
             ))}
           </TagRow>
           <TagRow icon="tag" label="Style" scrolls>
@@ -328,7 +329,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
                   setMusic({ kind: 'none' });
                   setSong(null);
                 }}
-                className="-mr-3 flex size-11 items-center justify-center text-muted active:opacity-60"
+                className="-mr-3 flex size-11 items-center justify-center text-muted press"
               >
                 <Icon name="close" size={18} />
               </button>
@@ -356,13 +357,13 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
 
       <footer className="flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-[calc(var(--safe-bottom)+12px)]">
         <div className="flex justify-center gap-2">
-          <button type="button" onClick={pickAudience} className="flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold active:opacity-70">
+          <button type="button" onClick={pickAudience} className="flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold press">
             <Icon name={audience === 'me' ? 'me' : 'friends'} size={18} className="text-muted" />
             {audience === 'me' ? 'Only me' : shared}
             <Icon name="down" size={16} className="text-muted" />
           </button>
           {!editing && (
-            <button type="button" disabled={busy} onClick={saveDraft} className="min-h-11 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold active:opacity-70 disabled:opacity-40">
+            <button type="button" disabled={busy} onClick={saveDraft} className="min-h-11 rounded-full border border-line bg-card px-3.5 text-[14px] whitespace-nowrap font-semibold press disabled:opacity-40">
               Save Draft
             </button>
           )}
@@ -371,7 +372,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
           type="button"
           disabled={busy}
           onClick={submit}
-          className="flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-chalk text-[17px] font-bold text-canvas active:opacity-80 disabled:opacity-40"
+          className="flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-chalk text-[17px] font-bold text-canvas press disabled:opacity-40"
         >
           <Icon name="check" size={20} />
           {editing ? 'Save changes' : 'Post Send'}
@@ -436,7 +437,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
 /** A small glass button on the clip, with a 44px tap area around it. */
 function Pill({ icon, label, name = label, iconOnly, onClick, className }: { icon: IconName; label: string; name?: string; iconOnly?: boolean; onClick: () => void; className: string }) {
   return (
-    <button type="button" aria-label={name} onClick={onClick} className={`absolute z-10 flex size-auto min-h-11 min-w-11 items-center justify-center p-1.5 active:opacity-70 ${className}`}>
+    <button type="button" aria-label={name} onClick={onClick} className={`absolute z-10 flex size-auto min-h-11 min-w-11 items-center justify-center p-1.5 press ${className}`}>
       <span className={`flex h-8 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-black/60 text-[13px] font-semibold text-white backdrop-blur-md ${iconOnly ? 'w-8' : 'px-3'}`}>
         <Icon name={icon} size={14} />
         {!iconOnly && label}
@@ -447,7 +448,7 @@ function Pill({ icon, label, name = label, iconOnly, onClick, className }: { ico
 
 function Step({ icon, label, disabled, onClick }: { icon: 'minus' | 'climb'; label: string; disabled: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex size-11 items-center justify-center active:opacity-60 disabled:opacity-30">
+    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex size-11 items-center justify-center press disabled:opacity-30">
       <Icon name={icon} size={18} />
     </button>
   );
@@ -477,7 +478,7 @@ function TagRow({ icon, label, scrolls, children }: { icon: IconName; label: str
             const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
             el.scrollTo({ left: atEnd ? 0 : el.scrollLeft + el.clientWidth * 0.7, behavior: 'smooth' });
           }}
-          className="-mr-3 flex size-11 shrink-0 items-center justify-center text-muted active:opacity-60"
+          className="-mr-3 flex size-11 shrink-0 items-center justify-center text-muted press"
         >
           <Icon name="next" size={18} />
         </button>
@@ -486,14 +487,14 @@ function TagRow({ icon, label, scrolls, children }: { icon: IconName; label: str
   );
 }
 
-function Tag({ label, on, dot, onClick }: { label: string; on: boolean; dot?: string; onClick: () => void }) {
+function Tag({ label, on, dot, look = 'border-accent bg-accent/20', onClick }: { label: string; on: boolean; dot?: string; look?: string; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={`flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[14px] font-semibold active:opacity-70 ${
-        on ? 'border-accent bg-accent/20 text-chalk' : 'border-line bg-raised/50 text-muted'
+      className={`flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[14px] font-semibold press ${
+        on ? `${look} text-chalk` : 'border-line bg-raised/50 text-muted'
       }`}
     >
       {dot && <span className="size-2.5 rounded-full" style={{ background: dot }} />}

@@ -19,6 +19,7 @@ import type { Group } from '../../types';
 export function GroupRow({ group }: { group: Group }) {
   const { state, dispatch } = useStore();
   const nav = useNav();
+  const gymName = useGymName();
   const joined = state.groups.some((g) => g.id === group.id);
   return (
     <div className="flex min-h-11 items-center gap-2.5">
@@ -26,7 +27,8 @@ export function GroupRow({ group }: { group: Group }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px]">{group.name}</p>
         <p className="truncate text-[13px] text-muted">
-          {useGymName()(group.gymId)} · {plural(group.memberIds.length + (joined ? 1 : 0), 'member')}
+          {group.gymId && `${gymName(group.gymId)} · `}
+          {plural(group.memberIds.length + (joined ? 1 : 0), 'member')}
         </p>
       </div>
       {joined ? (

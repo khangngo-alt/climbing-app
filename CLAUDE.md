@@ -37,11 +37,15 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 
 **Video.** State holds only a `VideoRef`: a bundled demo clip, a `cloud` file in Supabase Storage, or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `allVideos` in `logic.ts`, or its clip can be deleted while still in use. With an account, the store uploads clips used by posts and drafts after the post itself is saved, then `clipUploaded` swaps the ref everywhere. Clips that are only in the log are never uploaded.
 
-**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, watch, settings, editProfile, or a bottom `sheet`/`group`/`comments`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: me, log, gym; components in `src/screens/hub/`) and at most one overlay (capture, record, details, watch, settings, editProfile, or a bottom `sheet`/`group`/`comments`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `climb` (one of your posts or drafts, full screen) is the one overlay that others return to: nav keeps it in `under` while its comments or editor are open. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
 **Social features.** In the demo, other climbers and public groups are samples in `src/data/seed.ts`, and the feed shows `friendIds` plus the user's own. With an account, the first feed tab is For You: the 50 newest shared posts from everyone. The leaderboard counts shared posts there, because logs are private. Notifications, messages and the Share button on posts are placeholders. Likes are stored as `Post.bumps` (they began as fist bumps). Comment likes exist only in the demo.
 
 **Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
+
+**Profile grid.** The Me page is a grid of your posts and drafts (`myClimbs` in `src/lib/grid.ts`, pure and tested). A tile opens `ClimbView`. `usePostMenu`, `useDraftActions` and `PostActions` hold what it shares with `PostCard` and `DraftsSheet`.
+
+**Tapping a clip.** One tap pauses, a double tap toggles the like. So where a clip can be liked, pausing waits 280 ms for a second tap (`ClipPlayer`'s `double`); resuming and key presses don't wait.
 
 **Deleting and signing out.** `deletePost` moves the user's post to `state.trash`, which `referencedVideos` counts, so its clip survives until `deleteForever` or `emptyOldTrash` (30 days, checked when the app opens). In the demo, `signOut` only sets `signedOut`; nothing is erased, and `WelcomeBack` shows instead of the app. With an account, signing out goes through `useAccount().signOut` and clears that account's copy from the device. The support address and Discord link in `src/data/rules.ts` are unset, so the app says "coming soon".
 
@@ -57,16 +61,18 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 
 **Beat icon.** `musicLevels` reads the shared audio element through Web Audio. Routing an element can't be undone and a suspended context silences it, so it only happens after a tap, once the context is running, and only on the `crossOrigin` element. Songs that can't load that way play on a second, plain element. `moveBars` in `logic.ts` scales each bar to its own recent high and low. `BeatIcon` shows `data-mode="live"`, or `"pulse"` when levels can't be read.
 
-**Gyms.** `src/lib/gymService.ts` is the only file that knows about OpenStreetMap. It sends a position rounded to about 1 km and never stores it. Gym ids are samples from `seed.ts`, `osm-…` or `typed-…`; the last two live in `state.gyms`, so use `useGymName` to show a name. Picking a gym goes through `GymPicker`, which adds it to the state.
+**Gyms.** `src/lib/gymService.ts` is the only file that knows about OpenStreetMap. It sends a position rounded to about 1 km and never stores it. Gym ids are `osm-…` or `typed-…` and live in `state.gyms`, so use `useGymName` to show a name. Picking a gym goes through `GymPicker`, which adds it to the state.
 
 **Feed autoplay.** `useActivePost` sets `activeClip` to the clip most on screen. Clips in the feed start muted; attached music replaces their sound.
 
-**Sample social data.** Demo only: seed posts are copied into state at onboarding. The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
+**Sample social data.** Demo only: climbers and groups. There are no sample gyms or posts anymore; `withoutSamples.ts` clears old ones out of saved demo data, and the e2e script adds its own (`add_samples`). The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
 
 ## Conventions
 
 - Reference files in `public/` through `import.meta.env.BASE_URL` (see `src/data/media.ts`). The build uses relative paths (`base: './'`) so it works inside the iPhone app.
-- Colors are Tailwind theme tokens defined in `src/index.css` (`bg-card`, `text-muted`, `border-line`).
+- Colors are Tailwind theme tokens defined in `src/index.css` (`bg-card`, `text-muted`, `border-line`). Flash, Send and Attempt colors come from `src/data/outcomes.ts`.
+- Buttons use the `press` utility; full-width rows fade with `active:opacity-70` instead. Grades, counts and stats use `stat`. Both are in `src/index.css`.
+- Things still loading show a `Skeleton`, never an empty message. In the e2e script, `server.hold()` and `release()` imitate a slow connection.
 - The e2e script finds elements by visible text and `aria-label`, so changing UI copy or labels means updating `scripts/e2e.py`.
 - Apple's Search API terms bar syncing song previews with video. This is a prototype-only choice; see README before any release.
 - `font-display` (Instrument Serif, bundled through `@fontsource`) is used only on the climb details screen.
