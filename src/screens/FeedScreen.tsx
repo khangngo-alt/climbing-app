@@ -4,6 +4,7 @@ import { Card } from '../components/Card';
 import { useDialog } from '../components/Dialog';
 import { PostCard } from '../components/PostCard';
 import { SegmentedTabs } from '../components/SegmentedTabs';
+import { useActivePost } from '../hooks/useActivePost';
 import { ME, visiblePosts } from '../lib/logic';
 import { useNav, type FeedTab } from '../lib/nav';
 import { useStore } from '../lib/store';
@@ -66,18 +67,20 @@ function Friends() {
   const { state } = useStore();
   const posts = visiblePosts(state, null).filter((p) => p.authorId === ME || p.gymId === state.profile?.gymId);
 
+  const list = useActivePost(posts.map((p) => p.id).join());
+
   return (
-    <>
+    <div ref={list} className="flex flex-col gap-3.5">
       <p className="text-[13px] text-muted">Other climbers here are sample data until the app has accounts.</p>
       {posts.length === 0 ? (
         <Card>
           <h2 className="text-[17px] font-bold">Nothing here yet</h2>
-          <p className="text-[13px] text-muted">Tap + to start a session and share your first clip.</p>
+          <p className="text-[13px] text-muted">Tap + to film a climb and share your first clip.</p>
         </Card>
       ) : (
-        posts.map((post) => <PostCard key={post.id} post={post} />)
+        posts.map((post) => <PostCard key={post.id} post={post} autoplay />)
       )}
-    </>
+    </div>
   );
 }
 

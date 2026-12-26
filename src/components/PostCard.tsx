@@ -11,9 +11,11 @@ import { IconButton } from './Button';
 import { Card } from './Card';
 import { useDialog } from './Dialog';
 import { Icon } from './Icon';
+import { SongCredit } from './SongCredit';
 import { VideoClip } from './VideoClip';
 
-export function PostCard({ post }: { post: Post }) {
+/** `autoplay`: this card is in the feed, where clips play by themselves as you scroll. */
+export function PostCard({ post, autoplay = false }: { post: Post; autoplay?: boolean }) {
   const { state, dispatch } = useStore();
   const nav = useNav();
   const dialog = useDialog();
@@ -25,8 +27,14 @@ export function PostCard({ post }: { post: Post }) {
   const result = post.sent
     ? post.attempts === 1 ? 'Flash' : `Sent in ${post.attempts} tries`
     : `Projecting · ${plural(post.attempts, 'try', 'tries')}`;
-  const music =
-    post.music.kind === 'loop' ? LOOPS[post.music.id].title : post.music.kind === 'tag' ? post.music.title : null;
+  const { music } = post;
+  // clips with music that plays show it in a badge on the video instead
+  const musicLine =
+    music.kind === 'tag'
+      ? music.title
+      : post.video || music.kind === 'none'
+        ? null
+        : music.kind === 'loop' ? LOOPS[music.id].title : `${music.title} · ${music.artist}`;
 
   const openMenu = () =>
     dialog({
@@ -73,21 +81,25 @@ export function PostCard({ post }: { post: Post }) {
           music={post.music}
           active={nav.activeClip === post.id}
           onActivate={() => nav.setActiveClip(post.id)}
+          quiet={autoplay}
+          watchId={autoplay ? post.id : undefined}
         />
       )}
 
       <div className="flex items-center gap-2">
-        <span className="size-3.5 rounded-full" style={{ background: HOLD_COLORS[post.color] }} />
+        {post.color && <span className="size-3.5 rounded-full" style={{ background: HOLD_COLORS[post.color] }} />}
         <span className="text-[17px] font-bold">{gradeLabel(post.grade)}</span>
         <span className={`text-[13px] ${post.sent ? 'text-send' : 'text-muted'}`}>{result}</span>
       </div>
       {post.caption && <p className="text-[15px] leading-snug break-words">{post.caption}</p>}
-      {music && (
+      {post.styles && post.styles.length > 0 && <p className="text-[13px] text-muted">{post.styles.join(' · ')}</p>}
+      {musicLine && (
         <p className="flex items-center gap-2 text-[13px] text-muted">
           <Icon name="music" size={16} />
-          {music}
+          {musicLine}
         </p>
       )}
+      {music.kind === 'song' && <SongCredit storeUrl={music.storeUrl} />}
 
       <div className="flex gap-5">
         <button

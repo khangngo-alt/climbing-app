@@ -1,5 +1,5 @@
 import { HOLD_COLORS } from '../data/holds';
-import { bestClip, gradeLabel, newAttempt, plural, triesToSend } from '../lib/logic';
+import { bestClip, climbName, newAttempt, plural, triesToSend } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 import type { Problem } from '../types';
@@ -13,22 +13,25 @@ export function ProblemCard({ problem, gymId }: { problem: Problem; gymId: strin
   const dialog = useDialog();
   const tries = triesToSend(problem);
   const count = problem.attempts.length;
-  const name = `${gradeLabel(problem.grade)} ${problem.color}`;
+  const name = climbName(problem);
 
   const log = (sent: boolean) => dispatch({ type: 'addAttempt', problemId: problem.id, attempt: newAttempt(sent) });
 
-  const share = () =>
+  const share = () => {
+    const video = bestClip(problem);
     nav.open({
-      kind: 'compose',
+      kind: 'details',
       draft: {
-        video: bestClip(problem),
+        clip: video && { kind: 'ref', video },
         grade: problem.grade,
         color: problem.color,
         attempts: tries ?? count,
         sent: tries !== null,
         gymId,
+        logged: true,
       },
     });
+  };
 
   const remove = () =>
     dialog({
@@ -43,7 +46,7 @@ export function ProblemCard({ problem, gymId }: { problem: Problem; gymId: strin
   return (
     <Card>
       <div className="flex items-center gap-2">
-        <span className="size-4.5 rounded-full" style={{ background: HOLD_COLORS[problem.color] }} />
+        {problem.color && <span className="size-4.5 rounded-full" style={{ background: HOLD_COLORS[problem.color] }} />}
         <h2 className="flex-1 text-[17px] font-bold">{name}</h2>
         <span className={`text-[13px] ${tries === null ? 'text-muted' : 'text-send'}`}>
           {tries === null ? plural(count, 'try', 'tries') : tries === 1 ? 'Flashed' : `Sent on try ${tries}`}

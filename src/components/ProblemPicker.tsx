@@ -1,12 +1,10 @@
 import { useState } from 'react';
 
 import { HOLD_COLORS } from '../data/holds';
-import { gradeLabel, MAX_GRADE } from '../lib/logic';
+import { gradeLabel, GRADES } from '../lib/logic';
 import { Button } from './Button';
 import { Card } from './Card';
 import { Chip } from './Chip';
-
-const GRADES = Array.from({ length: MAX_GRADE + 1 }, (_, i) => i);
 
 export function ProblemPicker({ onAdd, onCancel }: { onAdd: (grade: number, color: string) => void; onCancel?: () => void }) {
   const [grade, setGrade] = useState(3);

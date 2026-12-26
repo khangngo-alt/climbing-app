@@ -24,8 +24,7 @@ async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => I
   });
 }
 
-export async function saveVideo(capture: { uri: string; blob?: Blob }): Promise<string> {
-  const blob = capture.blob ?? (await (await fetch(capture.uri)).blob());
+export async function saveVideo(blob: Blob): Promise<string> {
   const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   memory.set(name, blob);
   try {

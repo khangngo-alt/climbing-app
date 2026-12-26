@@ -18,7 +18,7 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
     npm run build && python3 scripts/e2e.py
     URL=http://localhost:5173/ python3 scripts/e2e.py   # against a running dev server
 
-There is no linter. The e2e script tests `dist/`, so rebuild first. It is one sequential flow (no way to run a single step), writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
+There is no linter. The e2e script tests `dist/`, so rebuild first. It runs four independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's search, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
 
 `npm run ios` (build, `cap sync`, open Xcode) only works after the one-time Capacitor setup in README.md; the Capacitor packages and `ios/` folder are not in the repo.
 
@@ -30,11 +30,15 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It is one se
 
 **Video.** State holds only a `VideoRef`: a bundled demo clip or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `referencedVideos`, or its clip can be deleted while still in use.
 
-**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (record, compose, comments, watch), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, comments, watch), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
 **Feed pages.** There is no friends list yet: Friends shows posts from the user's home gym plus their own posts from any gym (filtered in `FeedScreen`). Groups, Gyms, notifications and messages are placeholders.
 
-**Recording flow.** `ClimbScreen` → `RecorderScreen` (countdown, `CameraPanel`, review) → `saveVideo` → `addAttempt` → if sent, optionally `ComposeScreen` with a `Draft` → `addPost`.
+**Capture flow.** + opens the `capture` overlay: `RecorderScreen` (film or pick a clip, trim) → `DetailsScreen` with a `Draft` → `postClimb`, which adds the post and logs its attempts (running session, else today's latest at that gym, else a new one). The same `RecorderScreen` with a `problemId` records an attempt inside a session (`ClimbScreen`, reached from the camera's Session button) → `addAttempt` → optionally `DetailsScreen` with `logged: true` → `addPost`, so it isn't logged twice. New clips are saved only when posted or logged. Trims are start/end points on `VideoRef`; the file is never cut.
+
+**Music.** `src/lib/musicService.ts` is the only file that knows about Apple. It searches the iTunes API and plays 30-second previews through one shared audio element, or uses a `TopoutMusic` Capacitor plugin if one exists (not written yet; its contract is at the top of the file). Posts store song facts only, never audio. `startTimeSec` is full-song time, which previews can't honor, so they play from their own 0:00. `ClipPlayer` owns starting and stopping music alongside its video.
+
+**Feed autoplay.** `useActivePost` sets `activeClip` to the clip most on screen. Clips in the feed start muted; attached music replaces their sound.
 
 **Sample social data.** Gyms and other climbers are hardcoded in `src/data/seed.ts`; seed posts are copied into state at onboarding. The user's own id is the constant `ME`. User-written text that gets posted goes through `isObjectionable` first.
 
@@ -43,5 +47,6 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It is one se
 - Reference files in `public/` through `import.meta.env.BASE_URL` (see `src/data/media.ts`). The build uses relative paths (`base: './'`) so it works inside the iPhone app.
 - Colors are Tailwind theme tokens defined in `src/index.css` (`bg-card`, `text-muted`, `border-line`).
 - The e2e script finds elements by visible text and `aria-label`, so changing UI copy or labels means updating `scripts/e2e.py`.
+- Apple's Search API terms bar syncing song previews with video. This is a prototype-only choice; see README before any release.
 - Use `useDialog` (`src/components/Dialog.tsx`) for alerts and confirmations.
 - The app has never been run on a real iPhone; desktop Chrome passing says nothing about camera, recording or playback there.

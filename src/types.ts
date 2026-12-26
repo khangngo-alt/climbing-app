@@ -5,12 +5,30 @@ export type DemoClipId = 'slab' | 'cave' | 'arete';
 export type LoopId = 'warm-up' | 'send-train' | 'slab-flow';
 
 /** A video is either one that ships with the app (demo) or a file saved on this phone. */
-export type VideoRef = { kind: 'demo'; id: DemoClipId } | { kind: 'saved'; name: string };
+export type VideoRef = ({ kind: 'demo'; id: DemoClipId } | { kind: 'saved'; name: string }) & { trim?: Trim };
+
+/** The part of a clip to play. The file itself is never cut. */
+export type Trim = { startSec: number; endSec: number };
+
+/** A song in Apple's catalog, as search returns it. */
+export type Song = {
+  songId: string;
+  title: string;
+  artist: string;
+  artworkUrl: string;
+  previewUrl: string; // Apple's 30-second excerpt
+  storeUrl?: string; // the song's Apple Music page
+  lengthSec: number;
+};
 
 export type Music =
   | { kind: 'none' }
   | { kind: 'loop'; id: LoopId }
+  // facts about the song only, never the audio. startTimeSec counts from the start of the full song
+  | ({ kind: 'song'; startTimeSec: number; durationSec: number } & Omit<Song, 'lengthSec'>)
   | { kind: 'tag'; title: string }; // just the song's name; we don't have the right to play it
+
+export type ClimbStyle = 'Slab' | 'Overhang' | 'Cave' | 'Dyno' | 'Crimpy' | 'Slopers';
 
 export type Attempt = {
   id: string;
@@ -21,8 +39,8 @@ export type Attempt = {
 
 export type Problem = {
   id: string;
-  grade: number; // 0 = V0 ... 10 = V10+
-  color: string; // hold color name
+  grade: number; // -1 = VB, 0 = V0 ... 12 = V12+
+  color?: string; // hold color name
   attempts: Attempt[];
 };
 
@@ -42,9 +60,10 @@ export type Post = {
   gymId: string;
   createdAt: number;
   grade: number;
-  color: string;
+  color?: string;
   attempts: number;
-  sent: boolean;
+  sent: boolean; // sent in one attempt = flash
+  styles?: ClimbStyle[];
   caption: string;
   music: Music;
   video?: VideoRef;

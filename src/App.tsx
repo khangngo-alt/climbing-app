@@ -5,7 +5,7 @@ import { NavProvider, useNav } from './lib/nav';
 import { StoreProvider, useStore } from './lib/store';
 import { ClimbScreen } from './screens/ClimbScreen';
 import { CommentsScreen } from './screens/CommentsScreen';
-import { ComposeScreen } from './screens/ComposeScreen';
+import { DetailsScreen } from './screens/DetailsScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { HubScreen } from './screens/HubScreen';
 import { Onboarding } from './screens/Onboarding';
@@ -26,7 +26,8 @@ function Main() {
         <TabBar />
       </div>
       {overlay?.kind === 'record' && <RecorderScreen problemId={overlay.problemId} />}
-      {overlay?.kind === 'compose' && <ComposeScreen draft={overlay.draft} />}
+      {overlay?.kind === 'capture' && <RecorderScreen />}
+      {overlay?.kind === 'details' && <DetailsScreen draft={overlay.draft} />}
       {overlay?.kind === 'comments' && <CommentsScreen postId={overlay.postId} />}
       {overlay?.kind === 'watch' && <WatchScreen video={overlay.video} title={overlay.title} />}
     </>

@@ -1,50 +1,139 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
-import { LOOPS } from '../data/media';
-import type { Music } from '../types';
+import { isPlayable, playMusic, type MusicHandle } from '../lib/musicService';
+import type { Music, Trim } from '../types';
 import { Icon } from './Icon';
+import { MusicBadge } from './MusicBadge';
 
-/** Plays one clip on repeat, with optional music. Tap to pause. */
-export function ClipPlayer({ src, music }: { src: string; music: Music }) {
-  const loop = music.kind === 'loop' ? LOOPS[music.id].src : null;
+/**
+ * Plays one clip on repeat, with optional music. Tap to pause. Music always replaces
+ * the clip's own sound. `quiet`: start without the clip's sound, and offer a button for it.
+ */
+export function ClipPlayer({ src, trim, music, quiet = false }: { src: string; trim?: Trim; music: Music; quiet?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
-  const audio = useRef<HTMLAudioElement>(null);
+  const sound = useRef<MusicHandle | null>(null);
   const [paused, setPaused] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [soundOn, setSoundOn] = useState(!quiet);
+  const playable = isPlayable(music) ? music : null;
+  const musicKey = JSON.stringify(playable);
+  const startSec = trim?.startSec ?? 0;
+  const endSec = trim?.endSec ?? Infinity;
 
-  const start = () => {
+  const playVideo = () => {
     // if the device refuses to autoplay, show the play button instead
-    const refused = (error: Error) => error.name === 'NotAllowedError' && setPaused(true);
-    video.current?.play().catch(refused);
-    audio.current?.play().catch(refused);
+    video.current?.play().catch((error: Error) => {
+      if (error.name !== 'NotAllowedError') return;
+      setPaused(true);
+      sound.current?.pause();
+    });
+  };
+
+  const pauseBoth = () => {
+    video.current?.pause();
+    sound.current?.pause();
+  };
+
+  const resumeBoth = () => {
+    playVideo();
+    sound.current?.resume();
   };
 
   const toggle = () => {
-    if (paused) {
-      start();
-    } else {
-      video.current?.pause();
-      audio.current?.pause();
-    }
+    if (paused) resumeBoth();
+    else pauseBoth();
     setPaused(!paused);
   };
 
   useEffect(() => {
-    const players = [video.current, audio.current];
-    start();
-    // a removed <audio> element can keep playing, so stop both explicitly
-    return () => players.forEach((p) => p?.pause());
-  }, [src, loop]);
+    const player = video.current;
+    playVideo();
+    return () => player?.pause();
+  }, [src]);
+
+  const startMusic = useEffectEvent(() => {
+    setBlocked(false);
+    if (!playable) return;
+    sound.current = playMusic(playable, () => setBlocked(true));
+    if (paused) sound.current.pause();
+  });
+
+  useEffect(() => {
+    startMusic();
+    return () => {
+      sound.current?.stop();
+      sound.current = null;
+    };
+  }, [musicKey]);
+
+  const toStart = () => {
+    if (video.current) video.current.currentTime = startSec;
+  };
+  const trimMoved = useEffectEvent(() => {
+    if (video.current && video.current.readyState > 0) toStart();
+  });
+  useEffect(() => trimMoved(), [startSec, endSec]);
+
+  // silence in the background; carry on afterwards unless it was paused by hand
+  const visibilityChanged = useEffectEvent(() => {
+    if (document.visibilityState === 'hidden') pauseBoth();
+    else if (!paused) resumeBoth();
+  });
+  useEffect(() => {
+    const onChange = () => visibilityChanged();
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
 
   return (
-    <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={toggle} className="relative block size-full">
-      {/* the music replaces the gym noise */}
-      <video ref={video} src={src} muted={loop !== null} loop playsInline preload="auto" className="size-full object-cover" />
-      {loop && <audio ref={audio} src={loop} loop preload="auto" />}
-      {paused && (
-        <span className="absolute inset-0 flex items-center justify-center text-white">
-          <Icon name="play" size={44} filled />
-        </span>
+    <div className="relative size-full">
+      <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={toggle} className="relative block size-full">
+        <video
+          ref={video}
+          src={src}
+          muted={playable !== null || !soundOn}
+          playsInline
+          preload="auto"
+          onLoadedMetadata={() => trim && toStart()}
+          onTimeUpdate={(e) => e.currentTarget.currentTime >= endSec && toStart()}
+          onEnded={() => {
+            toStart();
+            playVideo();
+          }}
+          className="size-full object-cover"
+        />
+        {paused && (
+          <span className="absolute inset-0 flex items-center justify-center text-white">
+            <Icon name="play" size={44} filled />
+          </span>
+        )}
+      </button>
+      {playable && (
+        <MusicBadge
+          music={playable}
+          playing={!paused && !blocked}
+          onUnblock={
+            blocked && !paused
+              ? () => {
+                  setBlocked(false);
+                  sound.current?.resume();
+                }
+              : undefined
+          }
+        />
       )}
-    </button>
+      {!playable && quiet && (
+        <button
+          type="button"
+          aria-label={soundOn ? 'Mute clip' : 'Unmute clip'}
+          onClick={() => setSoundOn(!soundOn)}
+          className="absolute right-1.5 bottom-1.5 flex size-11 items-center justify-center text-white"
+        >
+          <span className="flex size-8 items-center justify-center rounded-full bg-black/65">
+            <Icon name={soundOn ? 'soundOn' : 'soundOff'} size={16} />
+          </span>
+        </button>
+      )}
+    </div>
   );
 }

@@ -4,11 +4,9 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 
 import { Button } from './Button';
 
-export type Capture = { uri: string; blob: Blob };
-
 export type CameraHandle = {
   /** Resolves with the clip once stop() is called or the time limit is hit. */
-  record: (maxSeconds: number) => Promise<Capture | null>;
+  record: (maxSeconds: number) => Promise<Blob | null>;
   stop: () => void;
 };
 
@@ -28,9 +26,6 @@ async function openStream(facing: Facing): Promise<MediaStream> {
   }
 }
 
-// remembered while the app is open, so the camera comes back after a review
-let turnedOn = false;
-
 export function CameraPanel({
   ref,
   facing,
@@ -40,22 +35,21 @@ export function CameraPanel({
   facing: Facing;
   onReady: (ready: boolean) => void;
 }) {
-  const [wanted, setWanted] = useState(() => turnedOn);
+  const [tries, setTries] = useState(0);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [failed, setFailed] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
 
   useEffect(() => {
-    if (!wanted) return;
     let cancelled = false;
     let opened: MediaStream | null = null;
     onReady(false);
+    setFailed(false);
     openStream(facing)
       .then((s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop());
         opened = s;
         setStream(s);
-        setFailed(false);
         onReady(true);
       })
       .catch(() => !cancelled && setFailed(true));
@@ -65,7 +59,7 @@ export function CameraPanel({
       setStream(null);
     };
     // onReady is a state setter, so it never changes
-  }, [wanted, facing, onReady]);
+  }, [tries, facing, onReady]);
 
   const attach = useCallback(
     (node: HTMLVideoElement | null) => {
@@ -78,7 +72,7 @@ export function CameraPanel({
     ref,
     () => ({
       record: (maxSeconds) =>
-        new Promise<Capture | null>((resolve, reject) => {
+        new Promise<Blob | null>((resolve, reject) => {
           if (!stream) return resolve(null);
           const type = ['video/mp4', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
           const rec = new MediaRecorder(stream, {
@@ -92,8 +86,7 @@ export function CameraPanel({
           rec.onstop = () => {
             clearTimeout(limit);
             if (chunks.length === 0) return resolve(null);
-            const blob = new Blob(chunks, { type: rec.mimeType });
-            resolve({ uri: URL.createObjectURL(blob), blob });
+            resolve(new Blob(chunks, { type: rec.mimeType }));
           };
           recorder.current = rec;
           rec.start();
@@ -109,21 +102,9 @@ export function CameraPanel({
     return (
       <div className="flex size-full flex-col items-center justify-center gap-3.5 p-6 text-center">
         <p className="text-[15px]">
-          {failed
-            ? "The camera isn't available. Check the camera permission, or import a video below."
-            : 'Film an attempt with this device, or import a video below.'}
+          {failed ? "The camera isn't available. Check the camera permission, or pick a video from your gallery." : 'Starting the camera…'}
         </p>
-        {!failed && (
-          <Button
-            kind="primary"
-            onClick={() => {
-              turnedOn = true;
-              setWanted(true);
-            }}
-          >
-            Turn on camera
-          </Button>
-        )}
+        {failed && <Button onClick={() => setTries(tries + 1)}>Try again</Button>}
       </div>
     );
   }

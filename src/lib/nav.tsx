@@ -2,7 +2,7 @@
 // read all of the app's navigation in one screenful.
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
-import type { VideoRef } from '../types';
+import type { Trim, VideoRef } from '../types';
 
 export type Tab = 'feed' | 'climb' | 'me';
 /** The pages inside the Me tab. */
@@ -10,18 +10,24 @@ export type HubSection = 'log' | 'gym' | 'me';
 /** The pages inside the feed. */
 export type FeedTab = 'friends' | 'groups' | 'gyms';
 
+/** A clip on its way into a post: a new file that isn't saved yet, or one we already have. */
+export type DraftClip = { kind: 'file'; blob: Blob; trim?: Trim } | { kind: 'ref'; video: VideoRef };
+
 export type Draft = {
-  video?: VideoRef;
+  clip?: DraftClip;
   grade: number;
-  color: string;
+  color?: string;
   attempts: number;
   sent: boolean;
   gymId: string;
+  /** already in the log, so posting shouldn't log it again */
+  logged: boolean;
 };
 
 export type Overlay =
   | { kind: 'record'; problemId: string }
-  | { kind: 'compose'; draft: Draft }
+  | { kind: 'capture' }
+  | { kind: 'details'; draft: Draft }
   | { kind: 'comments'; postId: string }
   | { kind: 'watch'; video: VideoRef; title: string };
 

@@ -14,6 +14,15 @@
   --color-danger: #ff5c72;
 }
 
+@theme {
+  --animate-marquee: marquee 9s linear infinite;
+  @keyframes marquee {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+}
+
 @layer base {
   html,
   body,

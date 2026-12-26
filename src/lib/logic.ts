@@ -1,9 +1,13 @@
 // Pure app logic: no React, no phone APIs. That makes it easy to test
 // (see tests/logic.test.ts). Keep imports here type-only.
-import type { AppState, Attempt, Comment, Post, Problem, Profile, Session, VideoRef } from '../types';
+import type { AppState, Attempt, Comment, Post, Problem, Profile, Session, Song, Trim, VideoRef } from '../types';
 
 export const ME = 'me';
-export const MAX_GRADE = 10;
+export const MIN_GRADE = -1; // VB
+export const MAX_GRADE = 12; // V12 and up
+export const GRADES = Array.from({ length: MAX_GRADE - MIN_GRADE + 1 }, (_, i) => MIN_GRADE + i);
+export const MIN_CLIP_SEC = 15;
+export const MAX_CLIP_SEC = 30;
 
 export const emptyState: AppState = {
   version: 1,
@@ -26,7 +30,13 @@ export function newAttempt(sent: boolean, video?: VideoRef): Attempt {
 // ------------------------------------------------------------------ labels
 
 export function gradeLabel(grade: number): string {
-  return grade >= MAX_GRADE ? 'V10+' : `V${grade}`;
+  if (grade <= MIN_GRADE) return 'VB';
+  return grade >= MAX_GRADE ? `V${MAX_GRADE}+` : `V${grade}`;
+}
+
+/** "V5 Green", or just "V5" when no hold color was picked. */
+export function climbName(climb: { grade: number; color?: string }): string {
+  return climb.color ? `${gradeLabel(climb.grade)} ${climb.color}` : gradeLabel(climb.grade);
 }
 
 export function plural(n: number, word: string, many = `${word}s`): string {
@@ -77,11 +87,11 @@ export type Stats = {
   flashes: number;
   sendRate: number; // 0..100, problems sent out of problems tried
   hardest: number | null;
-  pyramid: number[]; // index = grade, value = sends
+  pyramid: Record<number, number>; // grade -> sends; grades without sends are left out
 };
 
 export function computeStats(sessions: Session[]): Stats {
-  const pyramid: number[] = Array(MAX_GRADE + 1).fill(0);
+  const pyramid: Record<number, number> = {};
   let attempts = 0;
   let problems = 0;
   let sends = 0;
@@ -100,7 +110,7 @@ export function computeStats(sessions: Session[]): Stats {
       if (tries !== null) {
         sends += 1;
         if (tries === 1) flashes += 1;
-        pyramid[problem.grade] += 1;
+        pyramid[problem.grade] = (pyramid[problem.grade] ?? 0) + 1;
         hardest = hardest === null ? problem.grade : Math.max(hardest, problem.grade);
       }
     }
@@ -147,6 +157,82 @@ export function weekStreak(sessions: Session[], now: number): number {
   return streak;
 }
 
+// ------------------------------------------------------------------ posting a climb
+
+export type Outcome = 'Flash' | 'Send' | 'Attempt';
+type Result = { sent: boolean; attempts: number };
+
+export function outcomeOf({ sent, attempts }: Result): Outcome {
+  return !sent ? 'Attempt' : attempts === 1 ? 'Flash' : 'Send';
+}
+
+/** Flash means first try; a send that isn't a flash took at least two. */
+export function setOutcome(outcome: Outcome, attempts: number): Result {
+  if (outcome === 'Flash') return { sent: true, attempts: 1 };
+  if (outcome === 'Send') return { sent: true, attempts: Math.max(2, attempts) };
+  return { sent: false, attempts: Math.max(1, attempts) };
+}
+
+const clamp = (n: number, low: number, high: number) => Math.min(Math.max(n, low), Math.max(low, high));
+
+/**
+ * Keep a trim inside the clip and 15 to 30 seconds long. The end being dragged wins
+ * and pushes the other one. Clips under 15 seconds are kept whole.
+ */
+export function clampTrim(trim: Trim, clipSec: number, moving: 'start' | 'end' = 'start'): Trim {
+  if (clipSec <= MIN_CLIP_SEC) return { startSec: 0, endSec: clipSec };
+  if (moving === 'start') {
+    const startSec = clamp(trim.startSec, 0, clipSec - MIN_CLIP_SEC);
+    return { startSec, endSec: clamp(trim.endSec, startSec + MIN_CLIP_SEC, Math.min(startSec + MAX_CLIP_SEC, clipSec)) };
+  }
+  const endSec = clamp(trim.endSec, MIN_CLIP_SEC, clipSec);
+  return { startSec: clamp(trim.startSec, Math.max(0, endSec - MAX_CLIP_SEC), endSec - MIN_CLIP_SEC), endSec };
+}
+
+type Segment = { startTimeSec: number; durationSec: number };
+
+/** Keep a song segment inside the song and 15 to 30 seconds long. */
+export function clampSegment(segment: Segment, songSec: number): Segment {
+  const durationSec = Math.min(clamp(Math.round(segment.durationSec), MIN_CLIP_SEC, MAX_CLIP_SEC), songSec);
+  return { durationSec, startTimeSec: clamp(Math.round(segment.startTimeSec), 0, Math.floor(songSec - durationSec)) };
+}
+
+/** Turn Apple's search response into songs, skipping anything we couldn't play. */
+export function parseSongs(data: unknown): Song[] {
+  const results = (data as { results?: unknown } | null)?.results;
+  if (!Array.isArray(results)) return [];
+  const songs = new Map<string, Song>();
+  for (const r of results as Record<string, unknown>[]) {
+    const { trackId, trackName, artistName, previewUrl, artworkUrl100, trackViewUrl, trackTimeMillis } = r ?? {};
+    if (typeof trackId !== 'number' || typeof trackName !== 'string' || typeof trackTimeMillis !== 'number') continue;
+    if (typeof previewUrl !== 'string' || !previewUrl.startsWith('https://')) continue;
+    const songId = String(trackId);
+    songs.set(songId, {
+      songId,
+      title: trackName,
+      artist: typeof artistName === 'string' ? artistName : '',
+      artworkUrl: typeof artworkUrl100 === 'string' ? artworkUrl100.replace('100x100', '200x200') : '',
+      previewUrl,
+      storeUrl: typeof trackViewUrl === 'string' && trackViewUrl.startsWith('https://') ? trackViewUrl : undefined,
+      lengthSec: Math.floor(trackTimeMillis / 1000),
+    });
+  }
+  return [...songs.values()];
+}
+
+/** Which clip should play: the one most on screen, if enough of it shows. First one wins a tie. */
+export function mostVisible(ratios: Iterable<[id: string, ratio: number]>, enough = 0.6): string | null {
+  let best: string | null = null;
+  let bestRatio = 0;
+  for (const [id, ratio] of ratios) {
+    if (ratio >= enough && ratio > bestRatio) {
+      best = id;
+      bestRatio = ratio;
+    }
+  }
+  return best;
+}
+
 // ------------------------------------------------------------------ safety
 
 // A first line of defense only. Real moderation has to run on a server.
@@ -185,11 +271,13 @@ export type Action =
   | { type: 'startSession'; id: string; gymId: string; at: number }
   | { type: 'endSession'; at: number }
   | { type: 'deleteSession'; sessionId: string }
-  | { type: 'addProblem'; id: string; grade: number; color: string }
+  | { type: 'addProblem'; id: string; grade: number; color?: string }
   | { type: 'deleteProblem'; problemId: string }
   | { type: 'addAttempt'; problemId: string; attempt: Attempt }
   | { type: 'undoAttempt'; problemId: string }
   | { type: 'addPost'; post: Post }
+  /** post a climb and log it; sessionId is only used if a new session is needed */
+  | { type: 'postClimb'; post: Post; problemId: string; sessionId: string }
   | { type: 'deletePost'; postId: string }
   | { type: 'toggleBump'; postId: string }
   | { type: 'addComment'; postId: string; comment: Comment }
@@ -215,6 +303,30 @@ function updateProblem(state: AppState, problemId: string, change: (p: Problem) 
 
 function updatePost(state: AppState, postId: string, change: (p: Post) => Post): AppState {
   return { ...state, posts: state.posts.map((p) => (p.id === postId ? change(p) : p)) };
+}
+
+/** Add a posted climb to the running session, else today's latest at that gym, else a new one. */
+function logPost(sessions: Session[], activeId: string | null, post: Post, problemId: string, sessionId: string): Session[] {
+  const problem: Problem = {
+    id: problemId,
+    grade: post.grade,
+    color: post.color,
+    attempts: Array.from({ length: post.attempts }, (_, i) => {
+      const last = i === post.attempts - 1;
+      return { id: `${problemId}-${i}`, at: post.createdAt, sent: last && post.sent, video: last ? post.video : undefined };
+    }),
+  };
+  const day = (ts: number) => new Date(ts).toDateString();
+  const target =
+    sessions.find((s) => s.id === activeId) ??
+    sessions
+      .filter((s) => s.gymId === post.gymId && day(s.startedAt) === day(post.createdAt))
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+  if (target) return sessions.map((s) => (s === target ? { ...s, problems: [problem, ...s.problems] } : s));
+  return [
+    { id: sessionId, gymId: post.gymId, startedAt: post.createdAt, endedAt: post.createdAt, problems: [problem] },
+    ...sessions,
+  ];
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -262,6 +374,12 @@ export function reducer(state: AppState, action: Action): AppState {
       return updateProblem(state, action.problemId, (p) => ({ ...p, attempts: p.attempts.slice(0, -1) }));
     case 'addPost':
       return { ...state, posts: [action.post, ...state.posts] };
+    case 'postClimb':
+      return {
+        ...state,
+        posts: [action.post, ...state.posts],
+        sessions: logPost(state.sessions, state.activeSessionId, action.post, action.problemId, action.sessionId),
+      };
     case 'deletePost':
       return { ...state, posts: state.posts.filter((p) => p.id !== action.postId) };
     case 'toggleBump':

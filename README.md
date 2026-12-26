@@ -50,11 +50,15 @@ After changing code: `npm run ios`, then press Run.
     src/lib/logic.ts     all the rules (stats, streaks, reducer); tested
     src/lib/store.tsx    saving data
     src/lib/videoStore.ts  saving clips
+    src/lib/musicService.ts  finding and playing songs
     src/data/            made-up gyms and climbers, holds, music, rules
     src/index.css        colors
 
 ## What isn't done
 
+- **Song licensing: settle this before any public release.** Apple's Search API terms say previews may only promote the song beside a store badge, and may not be synchronized with video. Playing them over climbing clips is for personal testing only. The three built-in loops are original and fine to use.
+- Full songs through Apple Music (MusicKit) need a small Swift plugin that isn't written. `src/lib/musicService.ts` lists the methods it needs; it also needs the MusicKit service enabled for the app's ID and `NSAppleMusicUsageDescription` in Info.plist. Until then everyone hears Apple's 30-second preview from its beginning, not from the start time they picked.
+- Trimming hides the rest of a clip but doesn't shrink the file.
 - Never run on a real iPhone. Check camera, recording, playback, keyboard and screen-stays-on first.
 - No accounts or server. Other climbers are sample data; reports stay on your phone.
 - No timelapse and no app blocking (the thing that makes Latent useful).
