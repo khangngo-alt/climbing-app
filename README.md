@@ -60,7 +60,7 @@ After changing code: `npm run ios`, then press Run.
 - Full songs through Apple Music (MusicKit) need a small Swift plugin that isn't written. `src/lib/musicService.ts` lists the methods it needs; it also needs the MusicKit service enabled for the app's ID and `NSAppleMusicUsageDescription` in Info.plist. Until then everyone hears Apple's 30-second preview from its beginning, not from the start time they picked.
 - Trimming hides the rest of a clip but doesn't shrink the file.
 - Never run on a real iPhone. Check camera, recording, playback, keyboard and screen-stays-on first.
-- No accounts or server. Other climbers are sample data; reports stay on your phone.
+- No accounts or server. Other climbers and public groups are sample data. Friends, groups, invite codes and reports stay on your phone, so a code from another phone won't work and usernames aren't unique across phones.
 - No timelapse and no app blocking (the thing that makes Latent useful).
 - Data is in browser storage, which iOS can clear when space is low. Move to Capacitor's Preferences and Filesystem plugins before real users.
 - `SUPPORT_EMAIL` in `src/data/rules.ts` is a placeholder.

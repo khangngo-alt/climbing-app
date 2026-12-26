@@ -1,5 +1,5 @@
-// The front page: climbs from your crew, with room for groups and a gym directory.
-import { IconButton } from '../components/Button';
+// The front page: climbs from friends, your groups, and room for a gym directory.
+import { Button, IconButton } from '../components/Button';
 import { Card } from '../components/Card';
 import { useDialog } from '../components/Dialog';
 import { PostCard } from '../components/PostCard';
@@ -8,6 +8,7 @@ import { useActivePost } from '../hooks/useActivePost';
 import { ME, visiblePosts } from '../lib/logic';
 import { useNav, type FeedTab } from '../lib/nav';
 import { useStore } from '../lib/store';
+import { GroupsPage } from './feed/GroupsPage';
 
 const TABS: { id: FeedTab; label: string }[] = [
   { id: 'friends', label: 'Friends' },
@@ -20,7 +21,7 @@ export function FeedScreen() {
   const dialog = useDialog();
 
   return (
-    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]">
+    <div className="flex h-full flex-col pt-safe">
       <header className="flex items-center justify-between pt-1.5 pr-2 pb-2 pl-4">
         <h1 className="text-[30px] leading-none font-black tracking-tighter italic">Topout</h1>
         <div className="flex">
@@ -51,9 +52,7 @@ export function FeedScreen() {
 
       <SegmentedTabs label="Feed" tabs={TABS} selected={feedTab} onSelect={openFeed}>
         {feedTab === 'friends' && <Friends />}
-        {feedTab === 'groups' && (
-          <Placeholder title="No groups yet" message="Climbs from your groups and shared sessions will show up here." />
-        )}
+        {feedTab === 'groups' && <GroupsPage />}
         {feedTab === 'gyms' && (
           <Placeholder title="Local Gym Directory" message="Coming soon: find other climbing gyms near you." />
         )}
@@ -62,10 +61,11 @@ export function FeedScreen() {
   );
 }
 
-/** Until there's a real friends list: everyone at your home gym, plus your own posts from anywhere. */
+/** Posts from people you've added, plus your own. */
 function Friends() {
   const { state } = useStore();
-  const posts = visiblePosts(state, null).filter((p) => p.authorId === ME || p.gymId === state.profile?.gymId);
+  const { open } = useNav();
+  const posts = visiblePosts(state, null).filter((p) => p.authorId === ME || state.friendIds.includes(p.authorId));
 
   const list = useActivePost(posts.map((p) => p.id).join());
 
@@ -75,7 +75,8 @@ function Friends() {
       {posts.length === 0 ? (
         <Card>
           <h2 className="text-[17px] font-bold">Nothing here yet</h2>
-          <p className="text-[13px] text-muted">Tap + to film a climb and share your first clip.</p>
+          <p className="text-[13px] text-muted">Tap + to film a climb, or add friends to see theirs.</p>
+          <Button onClick={() => open({ kind: 'sheet', name: 'friends' })}>Find friends</Button>
         </Card>
       ) : (
         posts.map((post) => <PostCard key={post.id} post={post} autoplay />)

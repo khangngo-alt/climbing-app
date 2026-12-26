@@ -2,6 +2,7 @@
 // video files nothing points to anymore.
 import { createContext, useContext, useEffect, useReducer, useRef, type ReactNode } from 'react';
 
+import { CLIMBERS } from '../data/seed';
 import type { AppState } from '../types';
 import { emptyState, parseState, reducer, referencedVideos, type Action } from './logic';
 import { deleteVideo } from './videoStore';
@@ -10,7 +11,7 @@ const KEY = 'topout-state-v1';
 
 function load(): AppState {
   try {
-    return parseState(localStorage.getItem(KEY)) ?? emptyState;
+    return parseState(localStorage.getItem(KEY), CLIMBERS) ?? emptyState;
   } catch {
     return emptyState; // storage blocked (some private windows)
   }

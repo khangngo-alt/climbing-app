@@ -1,6 +1,6 @@
 // Made-up gyms and climbers so the social screens have something to show
 // before there's a real server. Delete this file once accounts exist.
-import type { Post } from '../types';
+import type { Climber, Group, Post } from '../types';
 
 export const GYMS = [
   { id: 'harbor', name: 'Harbor Boulders' },
@@ -8,12 +8,22 @@ export const GYMS = [
   { id: 'mystic', name: 'Mystic Wall' },
 ];
 
-export const CLIMBERS = [
-  { id: 'maya', name: 'Maya R.', gymId: 'harbor', weekSessions: 3, hardest: 5 },
-  { id: 'dev', name: 'Dev P.', gymId: 'harbor', weekSessions: 2, hardest: 7 },
-  { id: 'noor', name: 'Noor A.', gymId: 'harbor', weekSessions: 1, hardest: 3 },
-  { id: 'jules', name: 'Jules K.', gymId: 'elm', weekSessions: 4, hardest: 6 },
-  { id: 'sam', name: 'Sam T.', gymId: 'mystic', weekSessions: 2, hardest: 4 },
+export const CLIMBERS: Climber[] = [
+  { id: 'maya', name: 'Maya R.', username: 'maya.climbs', gymId: 'harbor', weekSessions: 3, weekClimbs: 9, hardest: 5 },
+  { id: 'dev', name: 'Dev P.', username: 'devonrock', gymId: 'harbor', weekSessions: 2, weekClimbs: 7, hardest: 7 },
+  { id: 'noor', name: 'Noor A.', username: 'noor_a', gymId: 'harbor', weekSessions: 1, weekClimbs: 4, hardest: 3 },
+  { id: 'jules', name: 'Jules K.', username: 'juleskay', gymId: 'elm', weekSessions: 4, weekClimbs: 11, hardest: 6 },
+  { id: 'sam', name: 'Sam T.', username: 'sam_sends', gymId: 'mystic', weekSessions: 2, weekClimbs: 5, hardest: 4 },
+];
+
+export const TAKEN_USERNAMES = CLIMBERS.map((c) => c.username);
+
+/** Public groups anyone can find or join by code. */
+export const PUBLIC_GROUPS: Group[] = [
+  { id: 'crux', name: 'Crux Crew', gymId: 'harbor', code: 'CRUX42', memberIds: ['maya', 'noor'], mine: false },
+  { id: 'dawn', name: 'Dawn Patrol', gymId: 'harbor', code: 'DAWN67', memberIds: ['dev'], mine: false },
+  { id: 'slab', name: 'Slab Society', gymId: 'elm', code: 'SLAB88', memberIds: ['jules'], mine: false },
+  { id: 'cave', name: 'Cave Dwellers', gymId: 'mystic', code: 'CAVE35', memberIds: ['sam', 'dev'], mine: false },
 ];
 
 export function gymName(id: string): string {

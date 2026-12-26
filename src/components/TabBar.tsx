@@ -9,11 +9,13 @@ export function TabBar() {
   const { state } = useStore();
   const { open, goTo } = useNav();
   return (
-    <nav
-      role="tablist"
-      aria-label="Main"
-      className="flex border-t border-line pt-1 pb-[max(env(safe-area-inset-bottom),4px)]"
-    >
+    // taps beside the pill go through to the page
+    <nav className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-[max(env(safe-area-inset-bottom),16px)]">
+      <div
+        role="tablist"
+        aria-label="Main"
+        className="pointer-events-auto flex rounded-full border border-white/10 bg-raised/75 px-2 py-1 shadow-xl shadow-black/50 backdrop-blur-xl"
+      >
       <Slot id="feed" label="Feed tab" onClick={() => goTo('feed')}>
         <Icon name="feed" />
       </Slot>
@@ -30,6 +32,7 @@ export function TabBar() {
       <Slot id="me" label="Me tab" onClick={() => goTo('me')}>
         <Icon name="me" filled />
       </Slot>
+      </div>
     </nav>
   );
 }
@@ -44,8 +47,8 @@ function Slot({ id, label, onClick, children }: { id: Tab; label: string; onClic
       aria-selected={selected}
       aria-label={label}
       onClick={onClick}
-      className={`flex min-h-12 flex-1 items-center justify-center active:opacity-70 ${
-        selected ? 'text-accent' : 'text-muted'
+      className={`flex min-h-12 w-20 items-center justify-center active:opacity-70 ${
+        selected ? 'text-accent' : 'text-chalk/75'
       }`}
     >
       {children}

@@ -1,6 +1,20 @@
 // Pure app logic: no React, no phone APIs. That makes it easy to test
 // (see tests/logic.test.ts). Keep imports here type-only.
-import type { AppState, Attempt, Comment, Post, Problem, Profile, Session, Song, Trim, VideoRef } from '../types';
+import type {
+  AppState,
+  Attempt,
+  Climber,
+  Comment,
+  Group,
+  Post,
+  Problem,
+  Profile,
+  SavedDraft,
+  Session,
+  Song,
+  Trim,
+  VideoRef,
+} from '../types';
 
 export const ME = 'me';
 export const MIN_GRADE = -1; // VB
@@ -17,6 +31,9 @@ export const emptyState: AppState = {
   posts: [],
   blockedIds: [],
   reportedPostIds: [],
+  friendIds: [],
+  groups: [],
+  drafts: [],
 };
 
 export function makeId(): string {
@@ -87,11 +104,9 @@ export type Stats = {
   flashes: number;
   sendRate: number; // 0..100, problems sent out of problems tried
   hardest: number | null;
-  pyramid: Record<number, number>; // grade -> sends; grades without sends are left out
 };
 
 export function computeStats(sessions: Session[]): Stats {
-  const pyramid: Record<number, number> = {};
   let attempts = 0;
   let problems = 0;
   let sends = 0;
@@ -110,7 +125,6 @@ export function computeStats(sessions: Session[]): Stats {
       if (tries !== null) {
         sends += 1;
         if (tries === 1) flashes += 1;
-        pyramid[problem.grade] = (pyramid[problem.grade] ?? 0) + 1;
         hardest = hardest === null ? problem.grade : Math.max(hardest, problem.grade);
       }
     }
@@ -125,7 +139,6 @@ export function computeStats(sessions: Session[]): Stats {
     flashes,
     sendRate: problems === 0 ? 0 : Math.round((sends / problems) * 100),
     hardest,
-    pyramid,
   };
 }
 
@@ -155,6 +168,65 @@ export function weekStreak(sessions: Session[], now: number): number {
     cursor = previousWeek(cursor);
   }
   return streak;
+}
+
+// ------------------------------------------------------------------ friends and groups
+
+/** Climbs you've logged since Monday. */
+export function weeklyClimbs(sessions: Session[], now: number): number {
+  const monday = weekStart(now);
+  return sessions
+    .filter((s) => s.startedAt >= monday)
+    .reduce((sum, s) => sum + s.problems.filter((p) => p.attempts.length > 0).length, 0);
+}
+
+export type Standing = { id: string; climbs: number; rank: number };
+
+/** You, your friends and your groups, most climbs this week first. The top few, and always you. */
+export function leaderboard(state: AppState, climbers: Climber[], now: number, top = 5): Standing[] {
+  const ids = new Set([...state.friendIds, ...state.groups.flatMap((g) => g.memberIds)]);
+  const others = climbers
+    .filter((c) => ids.has(c.id) && !state.blockedIds.includes(c.id))
+    .map((c) => ({ id: c.id, climbs: c.weekClimbs }));
+  return [{ id: ME, climbs: weeklyClimbs(state.sessions, now) }, ...others]
+    .sort((a, b) => b.climbs - a.climbs)
+    .map((row, i) => ({ ...row, rank: i + 1 }))
+    .filter((row) => row.rank <= top || row.id === ME);
+}
+
+/** What's wrong with a username, or null if it's fine. */
+export function usernameProblem(username: string, taken: string[]): string | null {
+  if (username.length < 3) return 'Use at least 3 characters.';
+  if (username.length > 20) return 'Use 20 characters or fewer.';
+  if (!/^[a-z0-9_.]+$/.test(username)) return 'Use only lowercase letters, numbers, _ and .';
+  if (isObjectionable(username)) return 'Pick a different username.';
+  if (taken.some((t) => t.toLowerCase() === username)) return 'That username is taken.';
+  return null;
+}
+
+/** A free username based on someone's name. */
+export function suggestUsername(name: string, taken: string[]): string {
+  const letters = name
+    .normalize('NFD') // splits accents off, so "José" keeps its e
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 16);
+  const base = usernameProblem(letters, []) === null ? letters : 'climber';
+  let username = base;
+  for (let n = 2; usernameProblem(username, taken) !== null; n++) username = `${base}${n}`;
+  return username;
+}
+
+export const CODE_LENGTH = 6;
+const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I/L, which look alike
+
+export function makeCode(): string {
+  return Array.from({ length: CODE_LENGTH }, () => CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)]).join('');
+}
+
+/** Tidy up a typed or pasted invite code. */
+export function cleanCode(text: string): string {
+  return text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 }
 
 // ------------------------------------------------------------------ posting a climb
@@ -259,6 +331,7 @@ export function referencedVideos(state: AppState): Set<string> {
   };
   state.sessions.forEach((s) => s.problems.forEach((p) => p.attempts.forEach((a) => add(a.video))));
   state.posts.forEach((p) => add(p.video));
+  state.drafts.forEach((d) => add(d.video));
   return names;
 }
 
@@ -266,7 +339,7 @@ export function referencedVideos(state: AppState): Set<string> {
 
 export type Action =
   | { type: 'load'; state: AppState }
-  | { type: 'onboard'; profile: Profile; seedPosts: Post[] }
+  | { type: 'onboard'; profile: Profile; seedPosts: Post[]; friendIds: string[] }
   | { type: 'setProfile'; profile: Profile }
   | { type: 'startSession'; id: string; gymId: string; at: number }
   | { type: 'endSession'; at: number }
@@ -275,9 +348,16 @@ export type Action =
   | { type: 'deleteProblem'; problemId: string }
   | { type: 'addAttempt'; problemId: string; attempt: Attempt }
   | { type: 'undoAttempt'; problemId: string }
-  | { type: 'addPost'; post: Post }
+  /** draftId: the draft this came from. It goes in the same step, so its clip is never left unreferenced. */
+  | { type: 'addPost'; post: Post; draftId?: string }
   /** post a climb and log it; sessionId is only used if a new session is needed */
-  | { type: 'postClimb'; post: Post; problemId: string; sessionId: string }
+  | { type: 'postClimb'; post: Post; problemId: string; sessionId: string; draftId?: string }
+  | { type: 'saveDraft'; draft: SavedDraft }
+  | { type: 'deleteDraft'; draftId: string }
+  | { type: 'addFriend'; climberId: string }
+  | { type: 'removeFriend'; climberId: string }
+  | { type: 'joinGroup'; group: Group }
+  | { type: 'leaveGroup'; groupId: string }
   | { type: 'deletePost'; postId: string }
   | { type: 'toggleBump'; postId: string }
   | { type: 'addComment'; postId: string; comment: Comment }
@@ -329,12 +409,19 @@ function logPost(sessions: Session[], activeId: string | null, post: Post, probl
   ];
 }
 
+const withoutDraft = (state: AppState, draftId?: string) => state.drafts.filter((d) => d.id !== draftId);
+
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'load':
       return action.state;
     case 'onboard':
-      return { ...state, profile: action.profile, posts: [...state.posts, ...action.seedPosts] };
+      return {
+        ...state,
+        profile: action.profile,
+        posts: [...state.posts, ...action.seedPosts],
+        friendIds: action.friendIds,
+      };
     case 'setProfile':
       return { ...state, profile: action.profile };
     case 'startSession':
@@ -373,13 +460,28 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'undoAttempt':
       return updateProblem(state, action.problemId, (p) => ({ ...p, attempts: p.attempts.slice(0, -1) }));
     case 'addPost':
-      return { ...state, posts: [action.post, ...state.posts] };
+      return { ...state, posts: [action.post, ...state.posts], drafts: withoutDraft(state, action.draftId) };
     case 'postClimb':
       return {
         ...state,
         posts: [action.post, ...state.posts],
         sessions: logPost(state.sessions, state.activeSessionId, action.post, action.problemId, action.sessionId),
+        drafts: withoutDraft(state, action.draftId),
       };
+    case 'saveDraft':
+      return { ...state, drafts: [action.draft, ...withoutDraft(state, action.draft.id)] };
+    case 'deleteDraft':
+      return { ...state, drafts: withoutDraft(state, action.draftId) };
+    case 'addFriend':
+      return action.climberId === ME || state.friendIds.includes(action.climberId)
+        ? state
+        : { ...state, friendIds: [...state.friendIds, action.climberId] };
+    case 'removeFriend':
+      return { ...state, friendIds: state.friendIds.filter((id) => id !== action.climberId) };
+    case 'joinGroup':
+      return state.groups.some((g) => g.id === action.group.id) ? state : { ...state, groups: [action.group, ...state.groups] };
+    case 'leaveGroup':
+      return { ...state, groups: state.groups.filter((g) => g.id !== action.groupId) };
     case 'deletePost':
       return { ...state, posts: state.posts.filter((p) => p.id !== action.postId) };
     case 'toggleBump':
@@ -401,7 +503,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'block':
       return action.climberId === ME || state.blockedIds.includes(action.climberId)
         ? state
-        : { ...state, blockedIds: [...state.blockedIds, action.climberId] };
+        : {
+            ...state,
+            blockedIds: [...state.blockedIds, action.climberId],
+            friendIds: state.friendIds.filter((id) => id !== action.climberId),
+          };
     case 'unblock':
       return { ...state, blockedIds: state.blockedIds.filter((id) => id !== action.climberId) };
     case 'reset':
@@ -409,8 +515,25 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 }
 
+/** The climbers a new account starts out friends with. */
+export function crewAt(gymId: string, climbers: Climber[]): string[] {
+  return climbers.filter((c) => c.gymId === gymId).map((c) => c.id);
+}
+
+/** Fill in what data saved by an older version of the app doesn't have. */
+function upgrade(old: Partial<AppState>, climbers: Climber[]): AppState {
+  const state = { ...emptyState, ...old };
+  if (!state.profile) return state;
+  const { name, gymId, username, bio } = state.profile as Partial<Profile> & Pick<Profile, 'name' | 'gymId'>;
+  return {
+    ...state,
+    profile: { name, gymId, username: username ?? suggestUsername(name, climbers.map((c) => c.username)), bio: bio ?? '' },
+    friendIds: old.friendIds ?? crewAt(gymId, climbers).filter((id) => !state.blockedIds.includes(id)),
+  };
+}
+
 /** Read saved data back, refusing anything that doesn't look like ours. */
-export function parseState(json: string | null): AppState | null {
+export function parseState(json: string | null, climbers: Climber[] = []): AppState | null {
   if (!json) return null;
   try {
     const data = JSON.parse(json);
@@ -420,7 +543,7 @@ export function parseState(json: string | null): AppState | null {
       Array.isArray(data.posts) &&
       Array.isArray(data.blockedIds) &&
       Array.isArray(data.reportedPostIds);
-    return ok ? (data as AppState) : null;
+    return ok ? upgrade(data, climbers) : null;
   } catch {
     return null;
   }

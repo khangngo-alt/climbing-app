@@ -18,21 +18,23 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
     npm run build && python3 scripts/e2e.py
     URL=http://localhost:5173/ python3 scripts/e2e.py   # against a running dev server
 
-There is no linter. The e2e script tests `dist/`, so rebuild first. It runs four independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's search, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
+There is no linter. The e2e script tests `dist/`, so rebuild first. It runs six independent flows at once (`python3 scripts/e2e.py music` runs one), fakes Apple's search, writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
 
 `npm run ios` (build, `cap sync`, open Xcode) only works after the one-time Capacitor setup in README.md; the Capacitor packages and `ios/` folder are not in the repo.
 
 ## Architecture
 
-**State.** All persistent data is one `AppState` (`src/types.ts`), changed only by dispatching an `Action` to the pure `reducer` in `src/lib/logic.ts`. `StoreProvider` (`src/lib/store.tsx`) writes the whole state to localStorage on every change. `parseState` discards saved data whose `version` isn't 1 or that lacks the expected arrays, so changing the state's shape needs a migration there or users lose their log. Problem and attempt actions only affect the active session.
+**State.** All persistent data is one `AppState` (`src/types.ts`), changed only by dispatching an `Action` to the pure `reducer` in `src/lib/logic.ts`. `StoreProvider` (`src/lib/store.tsx`) writes the whole state to localStorage on every change. `parseState` discards saved data whose `version` isn't 1 or that lacks the expected arrays, so changing the state's shape needs handling there or users lose their log. Fields added later are filled in by `upgrade` in the same file. Problem and attempt actions only affect the active session.
 
 **`logic.ts` must stay pure, with type-only imports.** The tests load it directly in Node with type stripping, so a runtime import of React, browser APIs or an extensionless local module breaks `npm test`. Tests import with explicit `.ts` extensions.
 
 **Video.** State holds only a `VideoRef`: a bundled demo clip or the name of a blob in IndexedDB (`src/lib/videoStore.ts`, with an in-memory fallback). `useVideoSource` resolves a ref to a URL (`undefined` = loading, `null` = gone). Clips are never deleted explicitly: after each state change the store diffs `referencedVideos(state)` and deletes files that dropped out. Any new place in `AppState` that holds a `VideoRef` must be added to `referencedVideos`, or its clip can be deleted while still in use.
 
-**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, comments, watch), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
+**Navigation.** No router. `src/lib/nav.tsx` holds the current tab (feed, climb, me), the page inside the feed (`feedTab`: friends, groups, gyms), the page inside the Me hub (`hubSection`: log, gym, me; components in `src/screens/hub/`) and at most one overlay (capture, record, details, comments, watch, editProfile, or a bottom `sheet`/`group`, which leaves the tab visible behind it), and `src/App.tsx` maps them to screens. The tab screen stays mounted but invisible beneath an overlay to keep its scroll position. `activeClip` in nav ensures only one clip plays at a time; changing tab or opening an overlay clears it.
 
-**Feed pages.** There is no friends list yet: Friends shows posts from the user's home gym plus their own posts from any gym (filtered in `FeedScreen`). Groups, Gyms, notifications and messages are placeholders.
+**Social features are local.** There is no server: friends, groups and invite codes live in `AppState`, and other climbers and public groups are samples in `src/data/seed.ts`. Friends shows posts from `friendIds` plus the user's own. The leaderboard mixes the user's real count with sample ones. Username uniqueness is checked against sample climbers only. UI copy says so; keep it honest. The Gyms page, notifications and messages are placeholders.
+
+**Drafts.** `state.drafts` holds unposted climbs, and `referencedVideos` counts their clips. Posting a draft passes `draftId` to `postClimb`/`addPost`, so the draft goes in the same step the post appears; doing it in two steps could delete the clip.
 
 **Capture flow.** + opens the `capture` overlay: `RecorderScreen` (film or pick a clip, trim) → `DetailsScreen` with a `Draft` → `postClimb`, which adds the post and logs its attempts (running session, else today's latest at that gym, else a new one). The same `RecorderScreen` with a `problemId` records an attempt inside a session (`ClimbScreen`, reached from the camera's Session button) → `addAttempt` → optionally `DetailsScreen` with `logged: true` → `addPost`, so it isn't logged twice. New clips are saved only when posted or logged. Trims are start/end points on `VideoRef`; the file is never cut.
 
@@ -48,5 +50,6 @@ There is no linter. The e2e script tests `dist/`, so rebuild first. It runs four
 - Colors are Tailwind theme tokens defined in `src/index.css` (`bg-card`, `text-muted`, `border-line`).
 - The e2e script finds elements by visible text and `aria-label`, so changing UI copy or labels means updating `scripts/e2e.py`.
 - Apple's Search API terms bar syncing song previews with video. This is a prototype-only choice; see README before any release.
+- Every page's top uses the `pt-safe` utility, and tab pages end with `pb-nav` to clear the floating bar (both in `src/index.css`).
 - Use `useDialog` (`src/components/Dialog.tsx`) for alerts and confirmations.
 - The app has never been run on a real iPhone; desktop Chrome passing says nothing about camera, recording or playback there.

@@ -5,12 +5,12 @@ import { IconButton } from './Button';
 /** A tab screen: title at the top, scrolling content below. */
 export function Screen({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]">
+    <div className="flex h-full flex-col pt-safe">
       <header className="flex min-h-13 items-center px-4">
         <h1 className="text-[28px] font-extrabold">{title}</h1>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-3.5 p-4 pt-1 pb-8">{children}</div>
+        <div className="flex flex-col gap-3.5 p-4 pt-1 pb-nav">{children}</div>
       </div>
     </div>
   );
@@ -29,7 +29,7 @@ export function OverlayScreen({
   footer?: ReactNode;
 }) {
   return (
-    <div className="absolute inset-0 flex flex-col bg-canvas pt-[env(safe-area-inset-top)]">
+    <div className="absolute inset-0 flex flex-col bg-canvas pt-safe">
       <header className="flex min-h-13 items-center justify-between gap-3 pr-2 pl-4">
         <h1 className="text-[17px] font-bold">{title}</h1>
         <IconButton icon="close" label="Close" onClick={onClose} />

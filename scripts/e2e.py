@@ -3,7 +3,7 @@
 
   npm run build
   python3 scripts/e2e.py            # needs: pip install playwright, and Google Chrome
-  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture or music
+  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social or drafts
 
 The flows don't depend on each other, so by default they run at the same time.
 Apple's song search is faked, so this works offline and never hits their limits.
@@ -56,9 +56,10 @@ SONGS = {"results": [
 class App:
     """One browser window plus the shortcuts the flows use."""
 
-    def __init__(self, browser, url, errors, init=None):
+    def __init__(self, browser, url, errors, init=None, storage=None):
         self.context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
-                                           permissions=["camera", "microphone"])
+                                           permissions=["camera", "microphone", "clipboard-read", "clipboard-write"],
+                                           storage_state=storage)
         self.searches = []
         self.context.route("https://itunes.apple.com/**", self._search)
         self.context.route("https://preview.test/**", self._media)
@@ -79,6 +80,7 @@ class App:
             return original.call(this);
           };
         """)
+        page.add_init_script("navigator.share = undefined")  # its menu is outside the page
         if init:
             page.add_init_script(init)
         page.goto(url)
@@ -185,7 +187,7 @@ def feed(app, **_):
     app.tab("Feed tab")
     assert app.playing() == BOTH
     app.tab("Groups")
-    app.see("No groups yet")
+    app.see("Most climbs this week")
     assert app.playing() == [], "switching feed pages must stop sound"
     app.tab("Gyms")
     app.see("Local Gym Directory")
@@ -221,17 +223,13 @@ def feed(app, **_):
     expect(page.get_by_text("Cave project")).to_have_count(0)
     app.tab("Me tab")
     app.tab("Gym")
-    app.tap("Mystic Wall", "See what this gym is sending")
-    app.see("First V2")
-    app.tap("Options for Sam T.'s post", "Block Sam T.")
-    expect(page.get_by_text("First V2")).to_have_count(0)
-    app.see("Nothing here yet")
-    app.tab("Me tab")
     app.see("Khang (you)")
     app.tap("Elm Street Climbing")
     app.see("Jules K.")
-    app.tap("See what this gym is sending")
-    app.see("Flashed the new arete set")
+    app.tap("Mystic Wall", "Options for Sam T.", "Block Sam T.")
+    expect(page.get_by_text("Sam T.")).to_have_count(0)
+    app.tab("Feed tab")
+    app.see("Finally stuck the last move")  # the feed follows friends, not your gym
     app.tab("Me tab")
     expect(page.get_by_role("tab", name="Gym", exact=True)).to_have_attribute("aria-selected", "true")
     step("report, block, switch gyms, hub remembers its page")
@@ -240,12 +238,11 @@ def feed(app, **_):
     app.see("Blocked climbers")
     app.tap("Unblock Sam T.")
     expect(page.get_by_text("Blocked climbers")).to_have_count(0)
-    page.get_by_label("Your name").fill("KN")
-    app.tap("Save", "Delete all my data", "Delete everything")
+    app.tap("Delete all my data", "Delete everything")
     app.see("Community rules")
     page.reload()
     app.see("Community rules")
-    step("unblock, rename, delete all data")
+    step("unblock, delete all data")
 
     # a wide desktop window draws the phone frame and still works
     page.set_viewport_size({"width": 1200, "height": 800})
@@ -315,7 +312,9 @@ def sessions(app, **_):
     app.button("End session").last.click()
     app.see("Session saved")
     app.tap("Nice")
-    app.see("Send pyramid")
+    expect(page.get_by_text("pyramid")).to_have_count(0)
+    expect(page.get_by_label("Sessions: 1")).to_be_visible()
+    expect(page.get_by_label("Highest V-Level: V5")).to_be_visible()
     expect(page.get_by_label("Sends: 1")).to_be_visible()
     expect(page.get_by_label("Week streak: 1")).to_be_visible()
     app.shot("log")
@@ -356,7 +355,7 @@ def capture(app, **_):
     app.tap("Stop recording")
     app.see("so all of it is used")  # a short recording has a known length
     app.tap("Next", "Close")
-    app.see("Discard this climb?")
+    app.see("Save this climb for later?")
     app.tap("Discard")
     assert app.saved()["sessions"] == []
     step("film with a countdown, short clips stay whole, discard")
@@ -484,10 +483,10 @@ def music(app, launch, **_):
     assert page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime") < 3
     step("search, scrub, attach and play a song")
 
-    # a browser that wants a tap before any sound
-    strict = launch(["--autoplay-policy=document-user-activation-required"])
-    strict.onboard()
-    strict.page.reload()
+    # A browser that wants a tap before any sound. Chrome counts Playwright looking at the page
+    # as a tap, so open a ready-made account and leave it alone until the clip has started.
+    strict = launch(["--autoplay-policy=document-user-activation-required"], storage=app.context.storage_state())
+    strict.page.wait_for_timeout(1500)
     strict.see("Tap for sound")
     assert strict.playing() == ["VIDEO"], "without permission the clip still plays, in silence"
     strict.tap("Tap for sound")
@@ -529,6 +528,166 @@ def music(app, launch, **_):
     step("uses a full-song plugin when there is one, previews otherwise")
 
 
+@flow
+def social(app, **_):
+    page = app.page
+    page.get_by_label("Your name").fill("Khang")
+    username = page.get_by_label("Username")
+    expect(username).to_have_value("khang")  # suggested from the name
+    app.tap("I agree to these")
+    username.fill("Maya.Climbs")
+    app.see("That username is taken.")
+    expect(app.button("Start climbing")).to_be_disabled()
+    username.fill("khang.n")
+    app.tap("Start climbing")
+    step("pick a username")
+
+    app.tab("Groups")
+    board = page.get_by_role("list")
+    expect(board.get_by_role("listitem")).to_have_count(4)
+    expect(page.get_by_label("1. Maya R.: 9 climbs")).to_be_visible()
+    expect(page.get_by_label("4. You: 0 climbs")).to_be_visible()
+    app.see("Maya, Dev and 3 others are on Topout")
+    app.shot("groups")
+    page.get_by_role("button", name="Maya, Dev").click()
+    page.get_by_label("Search climbers").fill("@jules")
+    expect(page.get_by_role("dialog").get_by_role("button", name="Add")).to_have_count(1)
+    app.tap("Add Jules K.")
+    expect(app.button("Remove Jules K.")).to_be_visible()
+    app.shot("friends")
+    app.tap("Invite someone")
+    app.see("Copied")
+    assert "@khang.n" in page.evaluate("navigator.clipboard.readText()")
+    app.tap("OK", "Close")
+    expect(page.get_by_label("1. Jules K.: 11 climbs")).to_be_visible()
+    app.tab("Friends")
+    app.see("Flashed the new arete set")  # a friend from another gym
+    step("leaderboard, find and add a friend, invite")
+
+    app.tab("Groups")
+    page.get_by_role("button", name="Meet New People").click()
+    app.see("Climbers at Harbor Boulders")
+    app.see("Dawn Patrol")
+    app.shot("people")
+    app.tap("Remove Noor A.", "Close")
+    expect(page.get_by_text("Noor A.")).to_have_count(0)
+    app.tap("Create a Group")
+    page.get_by_label("Group name").fill("Tuesday Crushers")
+    app.tap("Maya R.", "Create group")
+    app.see("Invite code")
+    app.shot("group")
+    code = app.saved()["groups"][0]["code"]
+    app.tap("Share code")
+    app.see("Copied")
+    assert code in page.evaluate("navigator.clipboard.readText()")
+    app.tap("OK", "Close")
+    app.see("Your groups")
+    app.tap("Join with a code")
+    page.get_by_label("Invite code").fill("zzz-999")
+    app.tap("Join group")
+    app.see("No group on this phone has that code")
+    page.get_by_label("Invite code").fill("crux 42")
+    app.shot("join")
+    app.tap("Join group")
+    page.get_by_role("dialog", name="Crux Crew").wait_for()
+    app.tap("Close")
+    expect(page.get_by_label("4. Noor A.: 4 climbs")).to_be_visible()  # back on the board as a group member
+    page.get_by_role("button", name="Find a Group").click()
+    app.tap("Join Cave Dwellers", "Close")
+    page.reload()
+    app.tab("Groups")
+    app.tap("Open Tuesday Crushers", "Leave group")
+    page.get_by_role("dialog", name="Leave Tuesday Crushers?").get_by_role("button", name="Leave group").click()
+    expect(page.get_by_text("Tuesday Crushers")).to_have_count(0)
+    assert [g["id"] for g in app.saved()["groups"]] == ["cave", "crux"]
+    step("meet people, create, join, find and leave groups")
+
+    app.tab("Me tab")
+    expect(page.get_by_role("heading", name="@khang.n")).to_be_visible()
+    expect(page.get_by_label("Friends: 3")).to_be_visible()
+    app.tap("Edit Profile")
+    page.get_by_label("Username").fill("devonrock")
+    app.see("That username is taken.")
+    expect(app.button("Save")).to_be_disabled()
+    page.get_by_label("Username").fill("khang_sends")
+    page.get_by_label("Your name").fill("Khang N")
+    page.get_by_label("Bio").fill("shit at slab")
+    app.tap("Save")
+    app.see("Check your wording")
+    app.tap("Edit")
+    page.get_by_label("Bio").fill("Slab lover. Projecting V6.")
+    app.shot("edit-profile")
+    app.tap("Save")
+    page.reload()
+    app.tab("Me tab")
+    expect(page.get_by_role("heading", name="@khang_sends")).to_be_visible()
+    app.see("Slab lover. Projecting V6.")
+    app.tap("Add Friends")
+    page.get_by_role("dialog", name="Friends").wait_for()
+    app.tap("Close")
+    app.shot("profile")
+    step("profile, edit, add friends")
+
+
+@flow
+def drafts(app, **_):
+    page = app.page
+    app.onboard()
+    app.tab("New climb")
+    expect(page.get_by_text("Drafts")).to_have_count(0)
+    app.upload(str(ROOT / "public" / "demo" / "slab.mp4"))
+    app.tap("Next", "V6", "Flash", "Crimpy", "+ Add Music")
+    page.get_by_label("Search songs").fill("summit")
+    page.get_by_role("button", name="Summit Song").click()
+    page.get_by_role("slider", name="Song start").fill("50")
+    app.tap("Use this song")
+    page.get_by_label("Caption").fill("Later")
+    app.tap("Save Draft")
+    app.see("Draft saved")
+    app.tap("OK")
+    state = app.saved()
+    assert len(state["posts"]) == 4 and state["sessions"] == [] and len(state["drafts"]) == 1
+    page.reload()
+    app.tab("New climb")
+    app.tap("Drafts (1)")
+    app.see("V6 · Flash")
+    app.shot("drafts")
+    app.tap("Resume draft V6")
+    expect(app.button("V6")).to_have_attribute("aria-pressed", "true")
+    expect(app.button("Crimpy")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_label("Caption")).to_have_value("Later")
+    assert app.playing() == BOTH, "the saved clip and song should come back"
+    assert app.videos()[0]["width"] > 0
+    app.button("Summit Song · The Crimps").click()
+    app.see("0:50 to 1:20")
+    app.tap("Use this song", "Close")  # nothing changed, so nothing to ask
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    step("save a draft, reload, resume")
+
+    app.tab("Me tab")
+    app.tap("Drafts (1)", "Resume draft V6", "V7", "Close")
+    app.see("Save your changes?")
+    app.tap("Save draft", "OK", "Drafts (1)", "Resume draft V7", "Post Send")
+    app.see("Later")
+    state = app.saved()
+    assert state["drafts"] == [] and state["posts"][0]["grade"] == 7
+    assert state["posts"][0]["music"]["startTimeSec"] == 50
+    page.reload()
+    app.see("Later")
+    app.playing()
+    assert app.videos()[0]["width"] > 0, "the clip must outlive its draft"
+    app.tab("Me tab")
+    expect(page.get_by_label("Flashes: 1")).to_be_visible()
+    step("edit and post a draft")
+
+    app.tab("New climb")
+    app.tap("Use demo clip", "Next", "Save Draft", "OK")
+    app.tap("Drafts (1)", "Delete draft V3", "Delete draft")
+    app.see("No drafts")
+    assert app.saved()["drafts"] == []
+    step("delete a draft")
+
+
 def run(name):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -540,9 +699,9 @@ def run(name):
     url = os.environ.get("URL", f"http://127.0.0.1:{server.server_port}/")
     errors = []
     with sync_playwright() as p:
-        def launch(args, init=None):
+        def launch(args, init=None, storage=None):
             browser = p.chromium.launch(channel="chrome", args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", *args])
-            return App(browser, url, errors, init)
+            return App(browser, url, errors, init, storage)
 
         app = launch(["--autoplay-policy=no-user-gesture-required"])
         try:

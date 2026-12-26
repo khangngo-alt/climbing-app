@@ -1,17 +1,15 @@
-import { Avatar } from '../../components/Avatar';
-import { Button, IconButton } from '../../components/Button';
+import { IconButton } from '../../components/Button';
 import { Card } from '../../components/Card';
+import { ClimberRow } from '../../components/ClimberRow';
 import { Chip } from '../../components/Chip';
 import { useDialog } from '../../components/Dialog';
 import { CLIMBERS, GYMS } from '../../data/seed';
 import { useNow } from '../../hooks/useNow';
 import { computeStats, gradeLabel, plural, weekStart } from '../../lib/logic';
-import { useNav } from '../../lib/nav';
 import { useStore } from '../../lib/store';
 
 export function GymSection() {
   const { state, dispatch } = useStore();
-  const nav = useNav();
   const dialog = useDialog();
   const profile = state.profile!;
   const now = useNow();
@@ -43,35 +41,25 @@ export function GymSection() {
             key={c.id}
             name={c.name}
             detail={`${plural(c.weekSessions, 'session')} · hardest ${gradeLabel(c.hardest)}`}
-            onMore={() =>
-              dialog({
-                title: c.name,
-                choices: [
-                  { label: `Block ${c.name}`, kind: 'danger', onClick: () => dispatch({ type: 'block', climberId: c.id }) },
-                  { label: 'Cancel' },
-                ],
-              })
-            }
-          />
+          >
+            <IconButton
+              icon="more"
+              className="text-muted"
+              label={`Options for ${c.name}`}
+              onClick={() =>
+                dialog({
+                  title: c.name,
+                  choices: [
+                    { label: `Block ${c.name}`, kind: 'danger', onClick: () => dispatch({ type: 'block', climberId: c.id }) },
+                    { label: 'Cancel' },
+                  ],
+                })
+              }
+            />
+          </ClimberRow>
         ))}
       </Card>
-      <Button onClick={() => nav.openFeed('friends')}>
-        See what this gym is sending
-      </Button>
       <p className="text-[13px] text-muted">Other climbers here are sample data until the app has accounts.</p>
     </>
-  );
-}
-
-function ClimberRow({ name, detail, onMore }: { name: string; detail: string; onMore?: () => void }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Avatar name={name} />
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px]">{name}</p>
-        <p className="text-[13px] text-muted">{detail}</p>
-      </div>
-      {onMore && <IconButton icon="more" className="text-muted" label={`Options for ${name}`} onClick={onMore} />}
-    </div>
   );
 }

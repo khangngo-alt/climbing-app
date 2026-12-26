@@ -23,6 +23,12 @@ import type { ClimbStyle, Music, Post, VideoRef } from '../types';
 const OUTCOMES: Outcome[] = ['Flash', 'Send', 'Attempt'];
 const MAX_ATTEMPTS = 99;
 
+function reopenSong({ music, songLengthSec }: Draft): PickedSong | null {
+  if (music?.kind !== 'song' || !songLengthSec) return null;
+  const { kind: _, startTimeSec, durationSec, ...song } = music;
+  return { song: { ...song, lengthSec: songLengthSec }, startTimeSec, durationSec };
+}
+
 export function DetailsScreen({ draft }: { draft: Draft }) {
   const { dispatch } = useStore();
   const nav = useNav();
@@ -31,11 +37,11 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   const [grade, setGrade] = useState(draft.grade);
   const [color, setColor] = useState(draft.color);
   const [result, setResult] = useState({ sent: draft.sent, attempts: draft.attempts });
-  const [styles, setStyles] = useState<ClimbStyle[]>([]);
-  const [music, setMusic] = useState<Music>({ kind: 'none' });
-  const [song, setSong] = useState<PickedSong | null>(null); // kept so the scrubber can reopen where you left it
+  const [styles, setStyles] = useState<ClimbStyle[]>(draft.styles ?? []);
+  const [music, setMusic] = useState<Music>(draft.music ?? { kind: 'none' });
+  const [song, setSong] = useState(() => reopenSong(draft)); // kept so the scrubber can reopen where you left it
   const [pickingSong, setPickingSong] = useState(false);
-  const [caption, setCaption] = useState('');
+  const [caption, setCaption] = useState(draft.caption ?? '');
   const [saving, setSaving] = useState(false);
 
   const blobUrl = useBlobUrl(clip?.kind === 'file' ? clip.blob : null);
@@ -45,17 +51,62 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   const outcome = outcomeOf(result);
   const fewest = outcome === 'Send' ? 2 : 1;
 
+  const fields = JSON.stringify([grade, color, result, styles, music, caption]);
+  const [original] = useState(fields);
+
   const close = () => {
-    if (clip?.kind !== 'file') return nav.close();
+    // nothing would be lost
+    if (clip?.kind !== 'file' && fields === original) return nav.close();
     dialog({
-      title: 'Discard this climb?',
-      message: "The clip hasn't been saved.",
-      choices: [{ label: 'Discard', kind: 'danger', onClick: nav.close }, { label: 'Keep editing' }],
+      title: draft.draftId ? 'Save your changes?' : 'Save this climb for later?',
+      choices: [
+        { label: 'Save draft', kind: 'primary', onClick: () => void saveDraft() },
+        { label: draft.draftId ? 'Discard changes' : 'Discard', kind: 'danger', onClick: nav.close },
+        { label: 'Keep editing' },
+      ],
     });
   };
 
-  const post = async () => {
+  /** Save the clip if it isn't yet, then do something with it. Clips are only saved here, so backing out leaves no stray files. */
+  const withVideo = async (use: (video: VideoRef | undefined) => void) => {
     if (saving) return;
+    setSaving(true);
+    try {
+      use(
+        clip?.kind === 'file'
+          ? { kind: 'saved', name: await saveVideo(clip.blob), ...(clip.trim && { trim: clip.trim }) }
+          : clip?.video,
+      );
+    } catch {
+      setSaving(false);
+      dialog({ title: "Couldn't save the clip", message: 'Check that your phone has free space, then try again.', choices: [{ label: 'OK' }] });
+    }
+  };
+
+  const saveDraft = () =>
+    withVideo((video) => {
+      dispatch({
+        type: 'saveDraft',
+        draft: {
+          id: draft.draftId ?? makeId(), // saving a draft again replaces it
+          savedAt: Date.now(),
+          video,
+          grade,
+          color,
+          ...result,
+          styles,
+          music,
+          songLengthSec: song?.song.lengthSec,
+          caption,
+          gymId: draft.gymId,
+          logged: draft.logged,
+        },
+      });
+      nav.close();
+      dialog({ title: 'Draft saved', message: 'Find it on the + screen or in your Log.', choices: [{ label: 'OK' }] });
+    });
+
+  const post = () => {
     if (isObjectionable(caption)) {
       return dialog({
         title: 'Check your wording',
@@ -63,12 +114,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         choices: [{ label: 'Edit' }],
       });
     }
-    setSaving(true);
-    try {
-      let video: VideoRef | undefined;
-      if (clip?.kind === 'ref') video = clip.video;
-      // saved only now, so backing out never leaves a stray file behind
-      if (clip?.kind === 'file') video = { kind: 'saved', name: await saveVideo(clip.blob), ...(clip.trim && { trim: clip.trim }) };
+    void withVideo((video) => {
       const finished: Post = {
         id: makeId(),
         authorId: ME,
@@ -84,16 +130,14 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         bumps: [],
         comments: [],
       };
+      const { draftId } = draft;
       dispatch(
         draft.logged
-          ? { type: 'addPost', post: finished }
-          : { type: 'postClimb', post: finished, problemId: makeId(), sessionId: makeId() },
+          ? { type: 'addPost', post: finished, draftId }
+          : { type: 'postClimb', post: finished, problemId: makeId(), sessionId: makeId(), draftId },
       );
       nav.openFeed('friends'); // your own posts always show there
-    } catch {
-      setSaving(false);
-      dialog({ title: "Couldn't save the clip", message: 'Check that your phone has free space, then try again.', choices: [{ label: 'OK' }] });
-    }
+    });
   };
 
   const musicName = music.kind === 'song' ? `${music.title} · ${music.artist}` : music.kind === 'loop' ? LOOPS[music.id].title : null;
@@ -104,7 +148,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
         {/* off while picking a song, so the two don't play over each other */}
         {!pickingSong && src && <ClipPlayer src={src} trim={trim} music={music} />}
         {!clip && <p className="flex size-full items-center justify-center pt-8 text-[13px] text-muted">No clip for this one. It’ll post as text.</p>}
-        <div className="absolute inset-x-0 top-0 bg-linear-to-b from-black/70 to-transparent px-1 pt-[env(safe-area-inset-top)]">
+        <div className="absolute inset-x-0 top-0 bg-linear-to-b from-black/70 to-transparent px-1 pt-safe">
           <IconButton icon="close" label="Close" onClick={close} />
         </div>
       </div>
@@ -189,9 +233,14 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
           />
         </div>
         <footer className="flex flex-col gap-1 border-t border-line px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)]">
-          <Button kind="primary" disabled={saving} onClick={post}>
-            Post Send
-          </Button>
+          <div className="flex gap-2">
+            <Button disabled={saving} onClick={saveDraft}>
+              Save Draft
+            </Button>
+            <Button kind="primary" className="flex-1" disabled={saving} onClick={post}>
+              Post Send
+            </Button>
+          </div>
           <p className="text-center text-[13px] text-muted">Posting to {gymName(draft.gymId)}</p>
         </footer>
       </div>

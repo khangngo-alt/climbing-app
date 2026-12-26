@@ -71,7 +71,37 @@ export type Post = {
   comments: Comment[];
 };
 
-export type Profile = { name: string; gymId: string };
+export type Profile = { name: string; username: string; bio: string; gymId: string };
+
+export type Climber = {
+  id: string;
+  name: string;
+  username: string;
+  gymId: string;
+  weekSessions: number;
+  weekClimbs: number;
+  hardest: number;
+};
+
+/** A group you're in. `memberIds` leaves you out. */
+export type Group = { id: string; name: string; gymId: string; code: string; memberIds: string[]; mine: boolean };
+
+/** A climb you started adding but haven't posted. */
+export type SavedDraft = {
+  id: string;
+  savedAt: number;
+  video?: VideoRef;
+  grade: number;
+  color?: string;
+  sent: boolean;
+  attempts: number;
+  styles: ClimbStyle[];
+  music: Music;
+  songLengthSec?: number; // so the song picker can reopen where you left it
+  caption: string;
+  gymId: string;
+  logged: boolean; // its attempts are already in the log
+};
 
 export type AppState = {
   version: 1;
@@ -81,4 +111,8 @@ export type AppState = {
   posts: Post[];
   blockedIds: string[];
   reportedPostIds: string[];
+  // added later: parseState fills these in for data saved before they existed
+  friendIds: string[];
+  groups: Group[];
+  drafts: SavedDraft[];
 };

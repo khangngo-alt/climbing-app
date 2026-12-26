@@ -1,24 +1,40 @@
+import type { ReactNode } from 'react';
+
 import { DialogProvider } from './components/Dialog';
+import { DraftsSheet } from './components/DraftsSheet';
 import { PhoneFrame } from './components/PhoneFrame';
 import { TabBar } from './components/TabBar';
-import { NavProvider, useNav } from './lib/nav';
+import { NavProvider, useNav, type SheetName } from './lib/nav';
 import { StoreProvider, useStore } from './lib/store';
 import { ClimbScreen } from './screens/ClimbScreen';
 import { CommentsScreen } from './screens/CommentsScreen';
 import { DetailsScreen } from './screens/DetailsScreen';
+import { EditProfileScreen } from './screens/EditProfileScreen';
+import { FriendsSheet, PeopleSheet } from './screens/feed/FriendSheets';
+import { CreateGroupSheet, FindGroupsSheet, GroupSheet, JoinGroupSheet } from './screens/feed/GroupSheets';
 import { FeedScreen } from './screens/FeedScreen';
 import { HubScreen } from './screens/HubScreen';
 import { Onboarding } from './screens/Onboarding';
 import { RecorderScreen } from './screens/RecorderScreen';
 import { WatchScreen } from './screens/WatchScreen';
 
+const SHEETS: Record<SheetName, ReactNode> = {
+  friends: <FriendsSheet />,
+  people: <PeopleSheet />,
+  createGroup: <CreateGroupSheet />,
+  joinGroup: <JoinGroupSheet />,
+  findGroups: <FindGroupsSheet />,
+  drafts: <DraftsSheet />,
+};
+
 function Main() {
   const { tab, overlay } = useNav();
+  const isSheet = overlay?.kind === 'sheet' || overlay?.kind === 'group';
   return (
     <>
-      {/* invisible (not removed) under an overlay, so each tab keeps its scroll position */}
-      <div className={`flex h-full flex-col ${overlay ? 'invisible' : ''}`}>
-        <main className="min-h-0 flex-1">
+      {/* invisible (not removed) under a full-screen overlay, so each tab keeps its scroll position */}
+      <div className={`relative h-full ${overlay && !isSheet ? 'invisible' : ''}`}>
+        <main className="h-full">
           {tab === 'feed' && <FeedScreen />}
           {tab === 'climb' && <ClimbScreen />}
           {tab === 'me' && <HubScreen />}
@@ -28,6 +44,9 @@ function Main() {
       {overlay?.kind === 'record' && <RecorderScreen problemId={overlay.problemId} />}
       {overlay?.kind === 'capture' && <RecorderScreen />}
       {overlay?.kind === 'details' && <DetailsScreen draft={overlay.draft} />}
+      {overlay?.kind === 'editProfile' && <EditProfileScreen />}
+      {overlay?.kind === 'sheet' && SHEETS[overlay.name]}
+      {overlay?.kind === 'group' && <GroupSheet groupId={overlay.groupId} />}
       {overlay?.kind === 'comments' && <CommentsScreen postId={overlay.postId} />}
       {overlay?.kind === 'watch' && <WatchScreen video={overlay.video} title={overlay.title} />}
     </>

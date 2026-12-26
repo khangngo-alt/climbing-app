@@ -7,6 +7,7 @@ import { CameraPanel, type CameraHandle, type Facing } from '../components/Camer
 import { Chip } from '../components/Chip';
 import { ClipPlayer } from '../components/ClipPlayer';
 import { useDialog } from '../components/Dialog';
+import { DraftsSheet } from '../components/DraftsSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { TrimBar } from '../components/TrimBar';
 import { DEMO_CLIPS } from '../data/media';
@@ -49,6 +50,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
   const [length, setLength] = useState<{ src: string; seconds: number | null } | null>(null);
   const [trim, setTrim] = useState<Trim | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showDrafts, setShowDrafts] = useState(false);
   useWakeLock();
 
   const blobUrl = useBlobUrl(review?.kind === 'file' ? review.blob : null);
@@ -192,7 +194,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
       };
       dialog({
         title: 'Nice send!',
-        message: 'Share it with your gym?',
+        message: 'Share it with your friends?',
         choices: [
           { label: 'Share it', kind: 'primary', onClick: () => nav.open({ kind: 'details', draft }) },
           { label: 'Keep it private' },
@@ -221,7 +223,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
         )}
       </div>
 
-      <header className="absolute inset-x-0 top-0 z-10 flex min-h-13 items-center justify-between bg-linear-to-b from-black/70 to-transparent px-1 pt-[env(safe-area-inset-top)]">
+      <header className="absolute inset-x-0 top-0 z-10 flex min-h-13 items-center justify-between bg-linear-to-b from-black/70 to-transparent px-1 pt-safe">
         <IconButton icon="close" label="Close" onClick={close} />
         <h1 className="text-[17px] font-bold">{title}</h1>
         {idle ? (
@@ -231,8 +233,18 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
         )}
       </header>
 
+      {idle && !problem && state.drafts.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowDrafts(true)}
+          className="absolute top-[calc(env(safe-area-inset-top)+68px)] left-1/2 z-10 min-h-11 -translate-x-1/2 rounded-full bg-black/65 px-4 text-[15px] font-semibold active:opacity-70"
+        >
+          Drafts ({state.drafts.length})
+        </button>
+      )}
+
       {recording && (
-        <div className="absolute top-[calc(env(safe-area-inset-top)+60px)] left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-black/65 px-3.5 py-1.5">
+        <div className="absolute top-[calc(env(safe-area-inset-top)+72px)] left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-black/65 px-3.5 py-1.5">
           <span className="size-2.5 rounded-full bg-danger" />
           <span className="text-[17px] font-bold tabular-nums">{clock(seconds)}</span>
         </div>
@@ -301,6 +313,8 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
           <input ref={picker} type="file" accept="video/*" hidden onChange={importVideo} />
         </div>
       )}
+
+      {showDrafts && <DraftsSheet onClose={() => setShowDrafts(false)} />}
 
       {countdown !== null && (
         <button

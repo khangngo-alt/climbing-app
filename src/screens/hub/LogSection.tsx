@@ -1,32 +1,29 @@
-// Your tracker: streak, send rate, grade pyramid and session history.
-import { Card } from '../../components/Card';
-import { SendPyramid } from '../../components/SendPyramid';
+// Your tracker: drafts, streak, send rate and session history.
+import { Button } from '../../components/Button';
 import { SessionCard } from '../../components/SessionCard';
 import { useNow } from '../../hooks/useNow';
-import { computeStats, gradeLabel, weekStreak } from '../../lib/logic';
+import { computeStats, weekStreak } from '../../lib/logic';
+import { useNav } from '../../lib/nav';
 import { useStore } from '../../lib/store';
 
 export function LogSection() {
   const { state } = useStore();
+  const { open } = useNav();
   const now = useNow();
   const stats = computeStats(state.sessions);
   const finished = state.sessions.filter((s) => s.id !== state.activeSessionId);
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
+      {state.drafts.length > 0 && (
+        <Button onClick={() => open({ kind: 'sheet', name: 'drafts' })}>Drafts ({state.drafts.length})</Button>
+      )}
+      <div className="grid grid-cols-2 gap-2">
         <Tile label="Week streak" value={String(weekStreak(state.sessions, now))} />
-        <Tile label="Sessions" value={String(stats.sessions)} />
         <Tile label="Sends" value={String(stats.sends)} />
         <Tile label="Send rate" value={`${stats.sendRate}%`} />
         <Tile label="Flashes" value={String(stats.flashes)} />
-        <Tile label="Hardest" value={stats.hardest === null ? '–' : gradeLabel(stats.hardest)} />
       </div>
-
-      <Card>
-        <h2 className="text-[17px] font-bold">Send pyramid</h2>
-        <SendPyramid pyramid={stats.pyramid} />
-      </Card>
 
       <h2 className="text-[17px] font-bold">History</h2>
       {finished.length === 0 && <p className="text-[13px] text-muted">Finished sessions show up here.</p>}

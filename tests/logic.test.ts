@@ -5,14 +5,18 @@ import { test } from 'node:test';
 import {
   bestClip,
   clampSegment,
+  cleanCode,
   clampTrim,
   climbName,
   clock,
   computeStats,
+  crewAt,
   emptyState,
   gradeLabel,
   GRADES,
   isObjectionable,
+  leaderboard,
+  makeCode,
   mostVisible,
   newAttempt,
   outcomeOf,
@@ -21,13 +25,16 @@ import {
   reducer,
   referencedVideos,
   setOutcome,
+  suggestUsername,
   triesToSend,
+  usernameProblem,
   visiblePosts,
   weekStart,
   weekStreak,
+  weeklyClimbs,
   type Action,
 } from '../src/lib/logic.ts';
-import type { AppState, Post, Session } from '../src/types.ts';
+import type { AppState, Climber, Group, Post, SavedDraft, Session } from '../src/types.ts';
 
 const run = (actions: Action[], from: AppState = emptyState) => actions.reduce(reducer, from);
 
@@ -62,7 +69,6 @@ test('logs attempts and finds the send', () => {
   assert.equal(stats.flashes, 0);
   assert.equal(stats.sendRate, 100);
   assert.equal(stats.hardest, 5);
-  assert.equal(stats.pyramid[5], 1);
 });
 
 test('undo removes only the last attempt', () => {
@@ -159,7 +165,7 @@ test('damaged saved data is ignored', () => {
   assert.deepEqual(parseState(JSON.stringify(emptyState)), emptyState);
 });
 
-test('grades run from VB to V12+ and VB counts in the pyramid', () => {
+test('grades run from VB to V12+ and VB counts as a send', () => {
   assert.deepEqual([GRADES[0], GRADES.at(-1)].map((g) => gradeLabel(g!)), ['VB', 'V12+']);
   assert.equal(gradeLabel(10), 'V10');
   assert.equal(climbName({ grade: 5, color: 'Green' }), 'V5 Green');
@@ -170,7 +176,7 @@ test('grades run from VB to V12+ and VB counts in the pyramid', () => {
     { type: 'addAttempt', problemId: 'p', attempt: newAttempt(true) },
   ]);
   const stats = computeStats(s.sessions);
-  assert.deepEqual(stats.pyramid, { [-1]: 1 });
+  assert.equal(stats.sends, 1);
   assert.equal(stats.hardest, -1);
 });
 
@@ -259,4 +265,101 @@ test('a trimmed clip is kept until both its post and its log entry are gone', ()
 test('data saved before songs, trims and styles still loads', () => {
   const old: AppState = { ...emptyState, posts: [{ ...post('a', 'maya'), music: { kind: 'tag', title: 'Old song' } }] };
   assert.deepEqual(parseState(JSON.stringify(old)), old);
+});
+
+const climber = (id: string, weekClimbs: number, gymId = 'harbor'): Climber => ({
+  id, name: id, username: `${id}_climbs`, gymId, weekSessions: 1, weekClimbs, hardest: 3,
+});
+const group = (id: string, memberIds: string[]): Group => ({ id, name: id, gymId: 'harbor', code: 'ABC234', memberIds, mine: false });
+
+test('usernames follow the rules and must be free', () => {
+  const taken = ['maya.climbs'];
+  assert.equal(usernameProblem('khang_1.2', taken), null);
+  for (const bad of ['ab', 'a'.repeat(21), 'Khang', 'has space', 'emoji🙂', 'shit_king', 'maya.climbs']) {
+    assert.notEqual(usernameProblem(bad, taken), null, bad);
+  }
+  assert.notEqual(usernameProblem('maya.climbs', ['Maya.Climbs']), null); // capitals don't make it different
+});
+
+test('suggested usernames are always usable', () => {
+  assert.equal(suggestUsername('José Núñez', []), 'josenunez');
+  assert.equal(suggestUsername('Khang', ['khang', 'khang2']), 'khang3');
+  for (const name of ['K', '攀岩', 'shit', 'x'.repeat(40), '']) assert.equal(usernameProblem(suggestUsername(name, []), []), null, name);
+});
+
+test('the leaderboard counts climbs since Monday', () => {
+  const now = new Date(2026, 11, 23, 18).getTime(); // a Wednesday
+  const monday = sessionOn(new Date(2026, 11, 21));
+  const sunday = sessionOn(new Date(2026, 11, 20, 23, 59));
+  assert.equal(weeklyClimbs([monday, sunday], now), 1);
+
+  const climbers = [climber('a', 9), climber('b', 1), climber('c', 5), climber('stranger', 99)];
+  const s: AppState = { ...emptyState, sessions: [monday], friendIds: ['a', 'b'], groups: [group('g', ['b', 'c'])] };
+  // friends and group members count once each; a tie goes to you
+  assert.deepEqual(leaderboard(s, climbers, now).map((r) => [r.rank, r.id, r.climbs]), [[1, 'a', 9], [2, 'c', 5], [3, 'me', 1], [4, 'b', 1]]);
+  assert.deepEqual(leaderboard(s, climbers, now, 1).map((r) => r.id), ['a', 'me']); // you always show
+  assert.deepEqual(leaderboard({ ...s, blockedIds: ['a', 'c'] }, climbers, now).map((r) => r.id), ['me', 'b']);
+});
+
+test('invite codes survive being typed or pasted badly', () => {
+  for (let i = 0; i < 50; i++) {
+    const code = makeCode();
+    assert.match(code, /^[A-HJKMNP-Z2-9]{6}$/);
+    assert.equal(cleanCode(` ${code.toLowerCase().slice(0, 3)}-${code.slice(3)} `), code);
+  }
+});
+
+test('friends and groups', () => {
+  let s = run([
+    { type: 'addFriend', climberId: 'maya' },
+    { type: 'addFriend', climberId: 'maya' },
+    { type: 'addFriend', climberId: 'me' },
+    { type: 'addFriend', climberId: 'dev' },
+  ]);
+  assert.deepEqual(s.friendIds, ['maya', 'dev']);
+  s = run([{ type: 'block', climberId: 'maya' }, { type: 'unblock', climberId: 'maya' }], s);
+  assert.deepEqual(s.friendIds, ['dev']); // unblocking doesn't make you friends again
+  assert.deepEqual(run([{ type: 'removeFriend', climberId: 'dev' }], s).friendIds, []);
+
+  s = run([{ type: 'joinGroup', group: group('g', []) }, { type: 'joinGroup', group: group('g', []) }], s);
+  assert.equal(s.groups.length, 1);
+  assert.equal(run([{ type: 'leaveGroup', groupId: 'g' }], s).groups.length, 0);
+});
+
+test("a draft's clip is kept through saving, editing and posting", () => {
+  const video = { kind: 'saved' as const, name: 'draft.mp4' };
+  const draft: SavedDraft = {
+    id: 'd', savedAt: 1, video, grade: 4, sent: false, attempts: 2, styles: [], music: { kind: 'none' }, caption: '', gymId: 'harbor', logged: false,
+  };
+  const saved = run([{ type: 'saveDraft', draft }]);
+  assert.ok(referencedVideos(saved).has('draft.mp4'));
+  assert.equal(computeStats(saved.sessions).attempts, 0); // not in your stats yet
+
+  const edited = run([{ type: 'saveDraft', draft: { ...draft, caption: 'better' } }], saved);
+  assert.deepEqual(edited.drafts.map((d) => d.caption), ['better']);
+
+  const posted = run([{ type: 'postClimb', post: { ...post('x', 'me'), video }, problemId: 'p', sessionId: 's', draftId: 'd' }], edited);
+  assert.equal(posted.drafts.length, 0);
+  assert.ok(referencedVideos(posted).has('draft.mp4'));
+  const shared = run([{ type: 'addPost', post: { ...post('x', 'me'), video }, draftId: 'd' }], edited);
+  assert.equal(shared.drafts.length, 0);
+  // posting something else leaves drafts alone
+  assert.equal(run([{ type: 'addPost', post: post('y', 'me') }], edited).drafts.length, 1);
+
+  assert.equal(referencedVideos(run([{ type: 'deleteDraft', draftId: 'd' }], edited)).size, 0);
+});
+
+test('accounts from before usernames, friends and drafts are upgraded', () => {
+  const climbers = [climber('maya', 1), climber('dev', 1), climber('jules', 1, 'elm')];
+  const { friendIds: _f, groups: _g, drafts: _d, ...before } = emptyState;
+  const old = { ...before, profile: { name: 'Khang', gymId: 'harbor' }, blockedIds: ['dev'], posts: [post('a', 'maya')] };
+  const s = parseState(JSON.stringify(old), climbers)!;
+  assert.deepEqual(s.profile, { name: 'Khang', username: 'khang', bio: '', gymId: 'harbor' });
+  assert.deepEqual(s.friendIds, ['maya']); // the gym's crew, minus anyone blocked
+  assert.deepEqual([s.groups, s.drafts], [[], []]);
+  assert.deepEqual(s.posts, old.posts);
+  // once upgraded it stays as it is, even with no friends left
+  const lonely = { ...s, friendIds: [] };
+  assert.deepEqual(parseState(JSON.stringify(lonely), climbers), lonely);
+  assert.deepEqual(crewAt('elm', climbers), ['jules']);
 });

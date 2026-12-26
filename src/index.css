@@ -16,11 +16,33 @@
 
 @theme {
   --animate-marquee: marquee 9s linear infinite;
+  --animate-grow: grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-rise: rise 0.25s ease-out;
+  @keyframes grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(100%);
+    }
+  }
   @keyframes marquee {
     to {
       transform: translateX(-50%);
     }
   }
+}
+
+/* Top of every page: below the iPhone status bar, with room to breathe. */
+@utility pt-safe {
+  padding-top: calc(env(safe-area-inset-top) + 12px);
+}
+
+/* Bottom of every tab page: scrolls clear of the floating bar. */
+@utility pb-nav {
+  padding-bottom: calc(max(env(safe-area-inset-bottom), 16px) + 80px);
 }
 
 @layer base {

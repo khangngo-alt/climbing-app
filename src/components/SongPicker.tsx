@@ -42,7 +42,7 @@ export function SongPicker({
   const answer = result?.term === term ? result : null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Add music" className="absolute inset-0 z-30 flex flex-col bg-canvas pt-[env(safe-area-inset-top)]">
+    <div role="dialog" aria-modal="true" aria-label="Add music" className="absolute inset-0 z-30 flex flex-col bg-canvas pt-safe">
       <header className="flex min-h-13 items-center justify-between px-1">
         {chosen ? <IconButton icon="back" label="Back to search" onClick={() => setChosen(null)} /> : <span className="size-11" />}
         <h1 className="text-[17px] font-bold">{chosen ? 'Pick your moment' : 'Add music'}</h1>

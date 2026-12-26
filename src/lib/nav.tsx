@@ -2,7 +2,7 @@
 // read all of the app's navigation in one screenful.
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
-import type { Trim, VideoRef } from '../types';
+import type { ClimbStyle, Music, Trim, VideoRef } from '../types';
 
 export type Tab = 'feed' | 'climb' | 'me';
 /** The pages inside the Me tab. */
@@ -22,13 +22,25 @@ export type Draft = {
   gymId: string;
   /** already in the log, so posting shouldn't log it again */
   logged: boolean;
+  // only when reopening a saved draft
+  draftId?: string;
+  styles?: ClimbStyle[];
+  music?: Music;
+  songLengthSec?: number;
+  caption?: string;
 };
+
+/** Panels that slide up over a tab, which stays visible behind them. */
+export type SheetName = 'friends' | 'people' | 'createGroup' | 'joinGroup' | 'findGroups' | 'drafts';
 
 export type Overlay =
   | { kind: 'record'; problemId: string }
   | { kind: 'capture' }
   | { kind: 'details'; draft: Draft }
   | { kind: 'comments'; postId: string }
+  | { kind: 'editProfile' }
+  | { kind: 'sheet'; name: SheetName }
+  | { kind: 'group'; groupId: string }
   | { kind: 'watch'; video: VideoRef; title: string };
 
 type Nav = {
