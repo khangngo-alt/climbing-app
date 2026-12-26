@@ -531,10 +531,26 @@ function uploaded(video: VideoRef | undefined, name: string, path: string, poste
 
 // ------------------------------------------------------------------ state changes
 
+/** Correct which gym a logged climb was at. The other climbs of its session stay where they were. */
+function moveClimb(sessions: Session[], activeId: string | null, problemId: string, gymId: string, newId: string): Session[] {
+  const from = sessions.find((s) => s.problems.some((p) => p.id === problemId));
+  // a session that's still running is at one gym, whatever its posts say
+  if (!from || from.gymId === gymId || from.id === activeId) return sessions;
+  if (from.problems.length === 1) return sessions.map((s) => (s === from ? { ...s, gymId } : s));
+  const climb = from.problems.filter((p) => p.id === problemId);
+  const rest = { ...from, problems: from.problems.filter((p) => p.id !== problemId) };
+  const sameDay = (s: Session) => new Date(s.startedAt).toDateString() === new Date(from.startedAt).toDateString();
+  const to = sessions.find((s) => s.gymId === gymId && s.id !== activeId && sameDay(s));
+  if (to) return sessions.map((s) => (s === from ? rest : s === to ? { ...s, problems: [...s.problems, ...climb] } : s));
+  // no length of its own, like a climb posted without running a session
+  const moved: Session = { id: newId, gymId, startedAt: from.startedAt, endedAt: from.startedAt, problems: climb };
+  return sessions.flatMap((s) => (s === from ? [moved, rest] : [s]));
+}
+
 export type PostChanges = Pick<
   Post,
   'grade' | 'color' | 'sent' | 'attempts' | 'styles' | 'video' | 'caption' | 'music' | 'taggedIds' | 'audience'
->;
+> & { gymId?: string }; // left out: stays where it was
 
 /** What the server knows about you, in the app's own shape. */
 export type CloudData = Omit<AppState, 'version' | 'signedOut'>;
@@ -559,7 +575,8 @@ export type Action =
   | { type: 'addPost'; post: Post; draftId?: string }
   /** post a climb and log it; sessionId is only used if a new session is needed */
   | { type: 'postClimb'; post: Post; problemId: string; sessionId: string; draftId?: string }
-  | { type: 'editPost'; postId: string; changes: PostChanges }
+  // sessionId: for the new session, if changing the gym needs one
+  | { type: 'editPost'; postId: string; changes: PostChanges; sessionId: string }
   | { type: 'saveDraft'; draft: SavedDraft }
   | { type: 'deleteDraft'; draftId: string }
   | { type: 'toggleSavedSong'; song: Song }
@@ -743,7 +760,15 @@ export function reducer(state: AppState, action: Action): AppState {
             : { ...p, grade: after.grade, color: after.color };
       return {
         ...updatePost(state, action.postId, () => after),
-        sessions: before.problemId ? state.sessions.map((s) => ({ ...s, problems: s.problems.map(relog) })) : state.sessions,
+        sessions: before.problemId
+          ? moveClimb(
+              state.sessions.map((s) => ({ ...s, problems: s.problems.map(relog) })),
+              state.activeSessionId,
+              before.problemId,
+              after.gymId,
+              action.sessionId,
+            )
+          : state.sessions,
       };
     }
     case 'saveDraft':

@@ -3,8 +3,11 @@ import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type RefO
 import { isPlayable, playMusic, type MusicHandle } from '../lib/musicService';
 import type { Music, Trim } from '../types';
 import { Icon } from './Icon';
-import { ClipTicker } from './ClipTicker';
 import { MusicBadge } from './MusicBadge';
+import { MusicLine } from './MusicLine';
+
+/** Turning a post's music off lasts until you turn it back on or reopen the app, not just for that post. */
+let musicOff = false;
 
 /** Two taps closer together than this are a double tap. */
 const DOUBLE_TAP_MS = 280;
@@ -26,7 +29,7 @@ export function ClipPlayer({
   music,
   quiet = false,
   whole = false,
-  gym,
+  musicAt,
   double,
 }: {
   src: string;
@@ -35,15 +38,17 @@ export function ClipPlayer({
   quiet?: boolean;
   /** show the whole picture, with bars if needed, instead of filling the box */
   whole?: boolean;
-  /** in a post: name the gym ('' for none) and music along the top, instead of a music badge */
-  gym?: string;
+  /** where to name the music on one line (position classes), instead of the badge at the bottom */
+  musicAt?: string;
   double?: DoubleTap;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const sound = useRef<MusicHandle | null>(null);
+  const [wide, setWide] = useState(false); // filmed sideways: filling a tall box would cut most of it off
   const [paused, setPaused] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [soundOn, setSoundOn] = useState(!quiet);
+  const [musicOn, setMusicOn] = useState(!quiet || !musicOff);
   const playable = isPlayable(music) ? music : null;
   const musicKey = JSON.stringify(playable);
   const startSec = trim?.startSec ?? 0;
@@ -65,7 +70,15 @@ export function ClipPlayer({
 
   const resumeBoth = () => {
     playVideo();
-    sound.current?.resume();
+    if (musicOn) sound.current?.resume();
+  };
+
+  const toggleSound = () => {
+    if (!playable) return setSoundOn(!soundOn);
+    musicOff = musicOn;
+    setMusicOn(!musicOn);
+    if (musicOn) sound.current?.pause();
+    else if (!paused) sound.current?.resume();
   };
 
   const pausing = useRef<number | undefined>(undefined); // a pause waiting to see if another tap follows
@@ -104,7 +117,7 @@ export function ClipPlayer({
     setBlocked(false);
     if (!playable) return;
     sound.current = playMusic(playable, () => setBlocked(true));
-    if (paused) sound.current.pause();
+    if (paused || !musicOn) sound.current.pause();
   });
 
   useEffect(() => {
@@ -135,7 +148,7 @@ export function ClipPlayer({
   }, []);
 
   const unblock =
-    blocked && !paused
+    blocked && !paused && musicOn
       ? () => {
           setBlocked(false);
           sound.current?.resume();
@@ -151,13 +164,16 @@ export function ClipPlayer({
           muted={playable !== null || !soundOn}
           playsInline
           preload="auto"
-          onLoadedMetadata={() => trim && toStart()}
+          onLoadedMetadata={(e) => {
+            setWide(e.currentTarget.videoWidth > e.currentTarget.videoHeight);
+            if (trim) toStart();
+          }}
           onTimeUpdate={(e) => e.currentTarget.currentTime >= endSec && toStart()}
           onEnded={() => {
             toStart();
             playVideo();
           }}
-          className={`size-full ${whole ? 'object-contain' : 'object-cover'}`}
+          className={`size-full ${whole || wide ? 'object-contain' : 'object-cover'}`}
         />
         {paused && (
           <span className="absolute inset-0 flex items-center justify-center text-white">
@@ -165,21 +181,20 @@ export function ClipPlayer({
           </span>
         )}
       </button>
-      {gym !== undefined ? (
-        <ClipTicker gym={gym} music={playable} playing={!paused && !blocked} onUnblock={unblock} />
-      ) : (
-        playable && <MusicBadge music={playable} playing={!paused && !blocked} onUnblock={unblock} />
-      )}
-      {!playable && quiet && (
+      {playable &&
+        (musicAt ? (
+          <MusicLine music={playable} playing={!paused && !blocked && musicOn} onUnblock={unblock} className={`absolute z-20 ${musicAt}`} />
+        ) : (
+          <MusicBadge music={playable} playing={!paused && !blocked} onUnblock={unblock} />
+        ))}
+      {quiet && (
         <button
           type="button"
-          aria-label={soundOn ? 'Mute clip' : 'Unmute clip'}
-          onClick={() => setSoundOn(!soundOn)}
-          className="absolute top-1.5 right-1.5 z-10 flex size-11 items-center justify-center text-white"
+          aria-label={playable ? (musicOn ? 'Mute music' : 'Unmute music') : soundOn ? 'Mute clip' : 'Unmute clip'}
+          onClick={toggleSound}
+          className="absolute right-1.5 bottom-1.5 z-20 flex size-11 items-center justify-center text-white press"
         >
-          <span className="flex size-8 items-center justify-center rounded-full bg-black/65">
-            <Icon name={soundOn ? 'soundOn' : 'soundOff'} size={16} />
-          </span>
+          <Icon name={(playable ? musicOn : soundOn) ? 'soundOn' : 'soundOff'} size={20} />
         </button>
       )}
     </div>

@@ -41,12 +41,13 @@ export function PostActions({ post, like: { liked, tapped, toggle } }: { post: P
           aria-label="Like"
           aria-pressed={liked}
           onClick={toggle}
-          className={`flex size-11 items-center justify-center press ${liked ? 'text-danger' : 'text-chalk'}`}
+          className={`flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 text-[15px] press ${liked ? 'text-danger' : 'text-chalk'}`}
         >
           {/* only pops when you tap it, not when an already liked post appears */}
           <span className={liked && tapped ? 'animate-pop motion-reduce:animate-none' : ''}>
             <Icon name="like" size={25} filled={liked} />
           </span>
+          {likes && <span className="stat">{likes.others + 1}</span>}
         </button>
         <button
           type="button"
@@ -61,17 +62,18 @@ export function PostActions({ post, like: { liked, tapped, toggle } }: { post: P
           type="button"
           aria-label="Share"
           onClick={() => toast('Share to iMessage / Instagram — Coming Soon')}
-          className="flex size-11 items-center justify-center press"
+          className="ml-auto flex size-11 items-center justify-center press"
         >
           <Icon name="send" size={23} />
         </button>
       </div>
 
-      <p className={`text-[14px] ${likes ? 'font-semibold' : 'text-muted'}`}>
-        {likes
-          ? `Liked by ${likes.id === ME ? 'you' : climberName(likes.id)}${likes.others > 0 ? ` and ${plural(likes.others, 'other')}` : ''}`
-          : 'Be the first to like this'}
-      </p>
+      {likes && (
+        <p className="text-[14px] font-semibold">
+          Liked by {likes.id === ME ? 'you' : climberName(likes.id)}
+          {likes.others > 0 && ` and ${plural(likes.others, 'other')}`}
+        </p>
+      )}
     </>
   );
 }

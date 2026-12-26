@@ -71,7 +71,7 @@ function Friends() {
   const list = useActivePost(posts.map((p) => p.id).join());
 
   return (
-    <div ref={list} className="flex flex-col gap-3.5">
+    <div ref={list} className={posts.length > 0 ? '-mx-4 flex flex-col gap-7' : 'flex flex-col gap-3.5'}>
       {posts.length === 0 && cloud?.status === 'loading' ? (
         <FeedSkeleton />
       ) : posts.length === 0 ? (
@@ -82,7 +82,7 @@ function Friends() {
           {cloud && <Button onClick={() => open({ kind: 'sheet', name: 'friends' })}>Find friends</Button>}
         </Card>
       ) : (
-        posts.map((post) => <PostCard key={post.id} post={post} autoplay />)
+        posts.map((post) => <PostCard key={post.id} post={post} />)
       )}
     </div>
   );

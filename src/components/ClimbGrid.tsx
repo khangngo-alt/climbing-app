@@ -47,7 +47,7 @@ function Tile({ item: { id, kind, climb } }: { item: MyClimb }) {
       onClick={() => open({ kind: 'climb', id })}
       className="relative block aspect-3/4 w-full overflow-hidden bg-card press"
     >
-      {climb.video && src !== null ? <ClipThumb video={climb.video} src={src} /> : <NoClip grade={climb.grade} color={climb.color} className="text-[34px]" />}
+      {climb.video && src !== null ? <ClipThumb video={climb.video} src={src} /> : <NoClip grade={climb.grade} color={climb.color} />}
       <span className="absolute inset-x-0 bottom-0 flex bg-linear-to-t from-black/90 from-20% via-black/80 via-55% to-transparent px-2 pt-7 pb-1.5 text-[13px] whitespace-nowrap text-white stat">
         {gradeLabel(climb.grade)}
         <span className="px-1 text-white/60">•</span>
@@ -66,15 +66,23 @@ function Tile({ item: { id, kind, climb } }: { item: MyClimb }) {
   );
 }
 
-/** Stands in for a picture: the grade, lit by the color of the holds. */
-export function NoClip({ grade, color, className }: { grade: number; color?: string; className: string }) {
+/** Stands in for a picture: light in the color of the holds. */
+export function HoldGlow({ color }: { color?: string }) {
   const glow = (color && HOLD_COLORS[color]) || 'var(--color-muted)';
   return (
     <span
-      className={`absolute inset-0 flex items-center justify-center text-chalk stat ${className}`}
+      aria-hidden="true"
+      className="absolute inset-0"
       style={{ background: `radial-gradient(circle at 50% 40%, color-mix(in srgb, ${glow} 38%, var(--color-card)), var(--color-card) 75%)` }}
-    >
-      {gradeLabel(grade)}
-    </span>
+    />
+  );
+}
+
+function NoClip({ grade, color }: { grade: number; color?: string }) {
+  return (
+    <>
+      <HoldGlow color={color} />
+      <span className="absolute inset-0 flex items-center justify-center text-[34px] text-chalk stat">{gradeLabel(grade)}</span>
+    </>
   );
 }

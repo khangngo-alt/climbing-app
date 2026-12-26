@@ -382,14 +382,14 @@ test('editing a post updates its log entry too', () => {
   const fresh = { kind: 'saved' as const, name: 'new.mp4', coverSec: 3 };
   const changes = { grade: 7, color: 'Red', sent: true, attempts: 4, styles: [], video: fresh, caption: 'hi', music: { kind: 'none' as const } };
   const before = run([{ type: 'postClimb', post: { ...post('x', 'me'), video: old }, problemId: 'p', sessionId: 's' }]);
-  const s = run([{ type: 'toggleBump', postId: 'x' }, { type: 'editPost', postId: 'x', changes }], before);
+  const s = run([{ type: 'toggleBump', postId: 'x' }, { type: 'editPost', postId: 'x', changes, sessionId: 'n' }], before);
   assert.equal(s.posts[0].caption, 'hi');
   assert.deepEqual(s.posts[0].bumps, ['me']); // reactions stay
   const problem = s.sessions[0].problems[0];
   assert.deepEqual([problem.grade, problem.color, problem.attempts.length, triesToSend(problem)], [7, 'Red', 4, 4]);
   assert.deepEqual([...referencedVideos(s)], ['new.mp4']); // the replaced clip can be deleted
 
-  assert.equal(run([{ type: 'editPost', postId: 'gone', changes }], before), before);
+  assert.equal(run([{ type: 'editPost', postId: 'gone', changes, sessionId: 'n' }], before), before);
 });
 
 test('editing a post never drops attempts logged since', () => {
@@ -398,9 +398,31 @@ test('editing a post never drops attempts logged since', () => {
     { type: 'postClimb', post: post('x', 'me'), problemId: 'p', sessionId: 's' },
     { type: 'addAttempt', problemId: 'p', attempt: newAttempt(false) },
   ]);
-  s = run([{ type: 'editPost', postId: 'x', changes: { ...post('x', 'me'), grade: 8, attempts: 9 } }], s);
+  s = run([{ type: 'editPost', postId: 'x', changes: { ...post('x', 'me'), grade: 8, attempts: 9 }, sessionId: 'n' }], s);
   assert.equal(s.sessions[0].problems[0].attempts.length, 2);
   assert.equal(s.sessions[0].problems[0].grade, 8);
+});
+
+test('changing the gym of a post corrects the log too', () => {
+  const at = (id: string, gymId: string): Post => ({ ...post(id, 'me'), gymId });
+  const move = (s: AppState, gymId: string) => {
+    const x = s.posts.find((p) => p.id === 'x')!;
+    return run([{ type: 'editPost', postId: 'x', changes: { ...x, gymId }, sessionId: 'new' }], s);
+  };
+  const where = (s: AppState) => Object.fromEntries(s.sessions.map((x) => [x.id, [x.gymId, ...x.problems.map((p) => p.id)]]));
+  const one = run([{ type: 'postClimb', post: at('x', 'a'), problemId: 'px', sessionId: 's1' }]);
+  const moved = move(one, 'b');
+  assert.equal(moved.posts[0].gymId, 'b');
+  assert.deepEqual(where(moved), { s1: ['b', 'px'] }); // alone in its session, so the session moves
+
+  const two = run([{ type: 'postClimb', post: at('y', 'a'), problemId: 'py', sessionId: 's2' }], one);
+  assert.deepEqual(where(move(two, 'b')), { s1: ['a', 'py'], new: ['b', 'px'] }); // the other climb stays
+  const three = run([{ type: 'postClimb', post: at('z', 'b'), problemId: 'pz', sessionId: 's3' }], two);
+  assert.deepEqual(where(move(three, 'b')), { s1: ['a', 'py'], s3: ['b', 'pz', 'px'] }); // joins that day's session there
+  assert.deepEqual(where(move(three, 'a')), where(three));
+
+  const live = run([{ type: 'startSession', id: 'live', gymId: 'a', at: 1 }, { type: 'postClimb', post: at('x', 'a'), problemId: 'px', sessionId: 's' }]);
+  assert.deepEqual([move(live, 'b').posts[0].gymId, where(move(live, 'b'))], ['b', { live: ['a', 'px'] }]);
 });
 
 test('the likes line names a friend first and only counts real likes', () => {

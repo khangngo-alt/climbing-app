@@ -14,7 +14,7 @@ export function TabBar() {
       <div
         role="tablist"
         aria-label="Main"
-        className="pointer-events-auto flex rounded-full border border-white/10 bg-raised/90 px-2 py-1 shadow-xl shadow-black/50 backdrop-blur-xl"
+        className="pointer-events-auto flex rounded-full border border-white/10 bg-raised/90 px-1.5 shadow-xl shadow-black/50 backdrop-blur-xl"
       >
       <Slot id="feed" label="Feed tab" onClick={() => goTo('feed')}>
         <Icon name="feed" />
@@ -22,7 +22,7 @@ export function TabBar() {
       <Slot id="climb" label="New climb" onClick={() => open({ kind: 'capture' })}>
         {/* green while a session is running */}
         <span
-          className={`flex h-8 w-12 items-center justify-center rounded-xl text-on-accent ${
+          className={`flex h-7.5 w-11 items-center justify-center rounded-[10px] text-on-accent ${
             state.activeSessionId ? 'bg-send' : 'bg-accent'
           }`}
         >
@@ -47,7 +47,7 @@ function Slot({ id, label, onClick, children }: { id: Tab; label: string; onClic
       aria-selected={selected}
       aria-label={label}
       onClick={onClick}
-      className={`flex min-h-12 w-20 items-center justify-center press ${
+      className={`flex min-h-11 w-18 items-center justify-center press ${
         selected ? 'text-accent' : 'text-chalk/75'
       }`}
     >

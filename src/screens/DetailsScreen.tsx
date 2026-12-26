@@ -45,8 +45,8 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
   const picker = useRef<HTMLInputElement>(null);
   const editing = draft.postId !== undefined;
   const gymName = useGymName();
-  // climbs that are part of a session happened at that session's gym
-  const canMove = !editing && !draft.logged && !state.activeSessionId;
+  // a new climb that's part of a session happened at that session's gym; a post can be corrected later
+  const canMove = editing || (!draft.logged && !state.activeSessionId);
 
   const [clip, setClip] = useState<DraftClip | undefined>(draft.clip);
   const firstClip = draft.clip?.kind === 'ref' ? draft.clip.video : draft.clip;
@@ -181,7 +181,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
     void withVideo((video) => {
       const changes = { ...climb, video, caption: caption.trim() };
       if (draft.postId) {
-        dispatch({ type: 'editPost', postId: draft.postId, changes });
+        dispatch({ type: 'editPost', postId: draft.postId, changes: { ...changes, gymId }, sessionId: makeId() });
         return nav.close();
       }
       const post = { ...changes, id: makeId(), authorId: ME, createdAt: Date.now(), gymId, bumps: [], comments: [] };

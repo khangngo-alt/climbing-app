@@ -7,9 +7,9 @@ import { isPlayable } from '../lib/musicService';
 import type { Music, VideoRef } from '../types';
 import { ClipPlayer } from './ClipPlayer';
 import { ClipThumb, hasPicture } from './ClipThumb';
-import { ClipTicker } from './ClipTicker';
 import { HeartBurst } from './HeartBurst';
 import { Icon } from './Icon';
+import { MusicLine } from './MusicLine';
 
 export function VideoClip({
   video,
@@ -20,7 +20,7 @@ export function VideoClip({
   fill = false,
   quiet,
   watchId,
-  gym,
+  musicAt,
   like,
   children,
 }: {
@@ -36,8 +36,8 @@ export function VideoClip({
   quiet?: boolean;
   /** lets useActivePost find this clip and see how much of it is on screen */
   watchId?: string;
-  /** for posts: shown along the top, with the music. '' if there's no gym */
-  gym?: string;
+  /** for posts: where to name the music (position classes) */
+  musicAt?: string;
   /** makes a double tap like it, or take the like back */
   like?: { liked: boolean; toggle: () => void };
   /** drawn over the clip */
@@ -61,9 +61,9 @@ export function VideoClip({
       ) : (
         <>
           {/* stays behind the player until its first frame, unless that would take a second player */}
-          {(!playing || hasPicture(video)) && <ClipThumb video={video} src={src} whole={fill} />}
+          {(!playing || hasPicture(video)) && <ClipThumb video={video} src={src} whole={fill ? true : 'wide'} />}
           {playing ? (
-            <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} gym={gym} whole={fill} double={double} />
+            <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} musicAt={musicAt} whole={fill} double={double} />
           ) : (
             <button
               type="button"
@@ -79,7 +79,7 @@ export function VideoClip({
                   <Icon name="play" size={28} filled />
                 </span>
               </span>
-              {gym !== undefined && <ClipTicker gym={gym} music={isPlayable(music) ? music : null} playing={false} />}
+              {musicAt && isPlayable(music) && <MusicLine music={music} playing={false} className={`absolute z-20 text-left ${musicAt}`} />}
             </button>
           )}
         </>

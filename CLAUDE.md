@@ -41,9 +41,11 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 
 **Social features.** In the demo, other climbers and public groups are samples in `src/data/seed.ts`, and the feed shows `friendIds` plus the user's own. With an account, the first feed tab is For You: the 50 newest shared posts from everyone. The leaderboard counts shared posts there, because logs are private. Notifications, messages and the Share button on posts are placeholders. Likes are stored as `Post.bumps` (they began as fist bumps). Comment likes exist only in the demo.
 
-**Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
+**Climb details.** `DetailsScreen` serves new climbs, saved drafts (`draftId`) and posted climbs (`postId`, from a post's menu). `editPost` also updates the log entry made with the post (`Post.problemId`), but never replaces attempts added to it since. Changing the gym moves the climb in the log as well (`moveClimb`). Posts shared from a session have no `problemId`, so editing them leaves the log alone. A post with `audience: 'me'` shows only on the user's profile.
 
 **Profile grid.** The Me page is a grid of your posts and drafts (`myClimbs` in `src/lib/grid.ts`, pure and tested). A tile opens `ClimbView`. `usePostMenu`, `useDraftActions` and `PostActions` hold what it shares with `PostCard` and `DraftsSheet`.
+
+**Feed posts.** `PostCard` runs edge to edge: name and song over the top of the clip, `ClimbSummary` (gym, grade, outcome, tries) over the bottom, words below. The player writes the song line itself (`MusicLine`, placed by `musicAt`), because only it knows whether the song is playing. Clips filmed sideways are shown whole; upright ones fill the box. Muting a post's music lasts until the app is reopened.
 
 **Tapping a clip.** One tap pauses, a double tap toggles the like. So where a clip can be liked, pausing waits 280 ms for a second tap (`ClipPlayer`'s `double`); resuming and key presses don't wait.
 

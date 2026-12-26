@@ -323,11 +323,17 @@ def feed(app, **_):
     assert app.playing() == BOTH
     app.button("Pause").dblclick()
     expect(like).to_have_attribute("aria-pressed", "false")
+    app.tap("Mute music")
+    assert app.playing() == ["VIDEO"], "muting stops the song, not the clip"
+    app.tap("Pause", "Play")
+    assert app.playing() == ["VIDEO"], "still muted after a pause"
+    app.tap("Unmute music")
+    assert app.playing() == BOTH
     app.button("Pause").focus()
     page.keyboard.press("Enter")
     expect(app.button("Play")).to_be_visible()  # keys pause at once
     page.keyboard.press("Enter")
-    step("double-tap likes and unlikes; one tap still pauses")
+    step("double-tap likes and unlikes; one tap still pauses; mute the music")
 
     app.tab("Me tab")
     assert app.playing() == [], "changing tabs must stop sound"
@@ -361,7 +367,7 @@ def feed(app, **_):
     for badge in ("Slab", "Crimpy", "V4", "Send"):
         expect(page.locator("[data-clip=sample-1]").get_by_text(badge, exact=True)).to_be_visible()
     expect(page.locator("[data-clip=sample-2]").get_by_text("+1", exact=True)).to_be_visible()  # three styles
-    expect(page.get_by_text("Harbor Boulders · Send Train – Topout").first).to_be_attached()
+    expect(page.get_by_text("Topout · Send Train").first).to_be_attached()
     expect(page.get_by_text("Listen on Apple Music")).to_have_count(0)
     page.get_by_role("button", name=re.compile("^Comments")).first.click()
     app.see("Stealing this beta")
@@ -484,7 +490,7 @@ def sessions(app, **_):
     assert app.playing() == BOTH
     app.tap("Post Send")
     app.see("Stuck it after three tries")
-    app.see(" · 3 tries")
+    app.see(" – 3 tries")
     step("countdown, send, share with a built-in loop")
 
     page.reload()
@@ -621,7 +627,7 @@ def capture(app, **_):
 
     app.tab("New climb")
     app.tap("Use demo clip", "Next", "Post Send")
-    app.see("just now · 2 tries")
+    app.see(" – 2 tries")
     app.tab("Me tab")
     app.tab("Log")
     expect(page.get_by_label("Sessions: 1")).to_be_visible()  # same day and gym
@@ -708,7 +714,7 @@ def music(app, launch, **_):
     page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime = 14.6")
     page.wait_for_timeout(1200)
     assert page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime") < 3
-    app.see("Summit Song – The Crimps")
+    app.see("The Crimps · Summit Song")
     # after a tap, the bars follow the real sound rather than pulsing by themselves
     page.wait_for_function("document.querySelector('[data-beat]')?.dataset.mode === 'live'")
     heights = "[...document.querySelectorAll('[data-mode=live] > span')].map(b => b.style.transform).join()"
@@ -744,7 +750,7 @@ def music(app, launch, **_):
         phone.button("Native Song Phone").click()
         phone.page.get_by_role("slider", name="Song start").fill("60")
         phone.tap("Use this song", "Post Send")
-        phone.see("just now · 2 tries")
+        phone.see(" – 2 tries")
         assert phone.playing() == (["VIDEO"] if subscribed else BOTH), "previews are only for non-subscribers"
         plays = [c[1] for c in phone.page.evaluate("window.__calls") if c[0] == "play"]
         if subscribed:
@@ -992,6 +998,10 @@ def edit(app, **_):
     reopen()
     app.tap("V8", "Flash", "Only me", "Friends · 3 people")
     page.get_by_label("Caption").fill("Second version")
+    app.tap("Harbor Boulders")
+    sheet = page.get_by_role("dialog", name="Where was this?")
+    sheet.get_by_label("Search gyms").fill("Granite Hall")
+    sheet.get_by_role("button", name="Use “Granite Hall” as my gym").click()
     app.shot("edit-post")
     app.tap("Save changes")
     app.see("Second version")
@@ -1000,6 +1010,8 @@ def edit(app, **_):
     app.button("Open V8, Flash").wait_for()
     expect(page.get_by_label("Highest V-Level: V8")).to_be_visible()  # the log follows
     app.tab("Log")
+    app.see("Granite Hall")
+    expect(page.get_by_role("tabpanel").get_by_text("Harbor Boulders")).to_have_count(0)
     expect(page.get_by_label("Flashes: 1")).to_be_visible()
     app.tab("Feed tab")
     app.see("Second version")

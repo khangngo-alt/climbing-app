@@ -2,17 +2,16 @@
 import { useEffect, useEffectEvent } from 'react';
 
 import { Button, IconButton } from '../components/Button';
-import { ClimbBadges } from '../components/ClimbBadges';
-import { NoClip } from '../components/ClimbGrid';
+import { HoldGlow } from '../components/ClimbGrid';
+import { ClimbSummary } from '../components/ClimbSummary';
 import { PostActions, useLike } from '../components/PostActions';
 import { VideoClip } from '../components/VideoClip';
 import { useClimbers } from '../hooks/useClimbers';
 import { useDraftActions } from '../hooks/useDraftActions';
-import { useGymName } from '../hooks/useGymName';
 import { useNow } from '../hooks/useNow';
 import { usePostMenu } from '../hooks/usePostMenu';
 import { myClimbs } from '../lib/grid';
-import { climbName, ME, outcomeOf, plural, postDate } from '../lib/logic';
+import { climbName, ME, outcomeOf, postDate } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 
@@ -21,7 +20,6 @@ export function ClimbView({ id, onTop, hidden }: { id: string; onTop: boolean; h
   const { state } = useStore();
   const nav = useNav();
   const { nameOf } = useClimbers();
-  const gymName = useGymName();
   const now = useNow();
   const openMenu = usePostMenu();
   const draftActions = useDraftActions();
@@ -50,8 +48,7 @@ export function ClimbView({ id, onTop, hidden }: { id: string; onTop: boolean; h
       aria-modal="true"
       aria-label={`${climbName(climb)}, ${outcomeOf(climb)}`}
       inert={!onTop}
-      // where the clip's own labels start, below the buttons along the top
-      className={`absolute inset-0 animate-appear overflow-hidden bg-black [--clip-inset:calc(env(safe-area-inset-top)+52px)] motion-reduce:animate-none ${hidden ? 'invisible' : ''}`}
+      className={`absolute inset-0 animate-appear overflow-hidden bg-black motion-reduce:animate-none ${hidden ? 'invisible' : ''}`}
     >
       {climb.video ? (
         <VideoClip
@@ -60,11 +57,11 @@ export function ClimbView({ id, onTop, hidden }: { id: string; onTop: boolean; h
           active={nav.activeClip === id}
           onActivate={() => nav.setActiveClip(id)}
           fill
-          gym={climb.gymId ? gymName(climb.gymId) : ''}
+          musicAt="top-[calc(env(safe-area-inset-top)+58px)] inset-x-4 justify-center"
           like={post && like}
         />
       ) : (
-        <NoClip grade={climb.grade} color={climb.color} className="text-[96px]" />
+        <HoldGlow color={climb.color} />
       )}
 
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-linear-to-b from-black/75 to-transparent px-2 pt-safe pb-8 *:pointer-events-auto">
@@ -80,7 +77,7 @@ export function ClimbView({ id, onTop, hidden }: { id: string; onTop: boolean; h
       </header>
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-2 bg-linear-to-t from-black/90 via-black/70 to-transparent px-4 pt-20 pb-[calc(var(--safe-bottom)+16px)] text-white [&_button]:pointer-events-auto">
-        <ClimbBadges post={climb} />
+        <ClimbSummary climb={climb} />
         {climb.caption && <p className="line-clamp-3 text-[16px] leading-snug break-words">{climb.caption}</p>}
         {tagged.length > 0 && <p className="text-[13px] text-white/75">With {tagged.map(nameOf).join(', ')}</p>}
         {climb.music.kind === 'tag' && <p className="text-[13px] text-white/75">{climb.music.title}</p>}
@@ -88,7 +85,6 @@ export function ClimbView({ id, onTop, hidden }: { id: string; onTop: boolean; h
           <>
             <p className="text-[13px] text-white/75">
               <time dateTime={new Date(item.at).toISOString()}>{postDate(item.at, now)}</time>
-              {climb.attempts > 1 && ` · ${plural(climb.attempts, 'try', 'tries')}`}
             </p>
             <PostActions post={item.climb} like={like} />
           </>
