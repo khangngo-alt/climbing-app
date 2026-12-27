@@ -31,7 +31,7 @@ export function PostCard({ post }: { post: Post }) {
             musicAt={songAt(mine)}
             like={like}
             // short enough that the first caption shows above the floating bar
-            height="clamp(340px, calc(100dvh - 390px), 540px)"
+            height="clamp(340px, calc(100dvh - 390px), 600px)"
           >
             <ClipFooter climb={post} />
           </VideoClip>

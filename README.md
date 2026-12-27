@@ -50,8 +50,11 @@ Then, both:
     /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Topout uses the camera to film your climbing attempts.'" ios/App/App/Info.plist
     /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Topout records sound with your climbing clips.'" ios/App/App/Info.plist
     /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'Topout uses your location once to list climbing gyms near you.'" ios/App/App/Info.plist
+    /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" -c "Add :UISupportedInterfaceOrientations array" -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" ios/App/App/Info.plist
     cp resources/icon.png "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
     npx cap open ios
+
+The orientation line keeps the app upright, since no screen is laid out for a sideways iPhone.
 
 In Xcode:
 1. Xcode > Settings > Accounts: add your Apple ID.

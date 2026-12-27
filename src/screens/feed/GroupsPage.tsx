@@ -159,7 +159,7 @@ function FindCard({
         <span className="text-[15px] leading-snug font-bold">{title}</span>
         <span className="text-[13px] leading-snug text-muted">{detail}</span>
       </button>
-      <Button kind="primary" onClick={onAction} className="rounded-full! px-1!">
+      <Button kind="primary" onClick={onAction} className="rounded-full! px-1! max-[360px]:text-[13px]">
         {action}
       </Button>
       {children}

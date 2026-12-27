@@ -222,7 +222,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
         {/* the clip */}
-        <div className="relative mx-auto aspect-4/5 w-[60%] min-w-52 overflow-hidden rounded-3xl border border-white/10 bg-black">
+        <div className="relative mx-auto aspect-4/5 w-[min(60%,28dvh)] min-w-52 overflow-hidden rounded-3xl border border-white/10 bg-black">
           {!shown ? (
             <button type="button" onClick={() => picker.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 bg-card text-[15px] font-semibold text-muted press">
               <Icon name="gallery" size={28} />

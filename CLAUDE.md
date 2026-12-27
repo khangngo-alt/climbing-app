@@ -16,7 +16,7 @@ Topout is a bouldering log with filmed attempts, captions, music and a gym feed.
 
     # end-to-end click-through; needs Google Chrome and Playwright (the verify skill sets up .venv)
     npm run build && .venv/bin/python scripts/e2e.py
-    .venv/bin/python scripts/screens.py                 # screenshots of the main screens at two phone sizes
+    .venv/bin/python scripts/screens.py                 # screenshots at every iPhone size; `screens.py se max` does just those
     URL=http://localhost:5173/ .venv/bin/python scripts/e2e.py   # against a running dev server
 
 There is no linter. `/verify` runs every check, and a Stop hook in `.claude/settings.json` runs the type check and unit tests whenever Claude finishes. The e2e script tests `dist/`, so rebuild first. It runs fourteen independent flows, several at a time (`.venv/bin/python scripts/e2e.py music` runs one): ten in the demo, and `cloud`, `messages`, `account` and `offline` with accounts. It fakes Apple's songs, the gym map and Supabase (`scripts/fake_supabase.py`, which must answer any new kind of request the app makes), writes screenshots to `dist/screenshots`, and fails on any browser console error or warning.
@@ -73,6 +73,7 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 
 ## Conventions
 
+- One layout fits every iPhone, from 320 px wide to the unfolded iPhone Duo (626 px): prefer flexible sizes, then a `max-[360px]:` tweak, and never check for a phone model. `scripts/screens.py` lists the sizes, and fails when a button runs off the side or under the status bar. The 390px frame in `PhoneFrame` is only for computers. The iPhone app is portrait only (README's setup).
 - Reference files in `public/` through `import.meta.env.BASE_URL` (see `src/data/media.ts`). The build uses relative paths (`base: './'`) so it works inside the iPhone app.
 - Colors are Tailwind theme tokens defined in `src/index.css` (`bg-card`, `text-muted`, `border-line`). Flash, Send and Attempt colors come from `src/data/outcomes.ts`.
 - Buttons use the `press` utility; full-width rows fade with `active:opacity-70` instead. Grades, counts and stats use `stat`. Both are in `src/index.css`.

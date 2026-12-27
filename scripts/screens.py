@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Photographs the main screens at two phone sizes, for a person (or Claude) to look over.
+"""Photographs the main screens at every modern iPhone size, for a person (or Claude) to look over.
 
   npm run build
-  python3 scripts/screens.py
+  python3 scripts/screens.py          # every size
+  python3 scripts/screens.py se max   # just these
 
-Writes dist/screenshots/sheet-iphone.png and sheet-small.png, plus each screen by itself.
-Uses the fake songs and gyms from e2e.py. It checks nothing on its own.
+Writes dist/screenshots/sheet-<size>.png for each size, plus each screen by itself.
+Uses the fake songs and gyms from e2e.py. Fails if a page is wider than the phone, or a
+button runs off the side or under the status bar. Anything else needs a look.
 """
 import base64
+import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from playwright.sync_api import sync_playwright
 
@@ -17,12 +21,49 @@ import e2e
 from fake_supabase import FakeSupabase
 
 # name: width, height, status bar, home indicator
-SIZES = {"iphone": (390, 844, 59, 34), "small": (320, 568, 0, 0)}
+SIZES = {
+    "small": (320, 568, 0, 0),  # smaller than any current iPhone; Display Zoom comes close
+    "se": (375, 667, 20, 0),
+    "mini": (375, 812, 50, 34),
+    "iphone": (390, 844, 59, 34),  # 12 to 14 and 16e, with the taller status bar of the 15 and 16
+    "pro": (402, 874, 62, 34),  # 16 Pro, 17, 17 Pro
+    "air": (420, 912, 68, 34),
+    "max": (440, 956, 62, 34),  # Pro Max; the Plus is slightly smaller
+    "duo": (466, 678, 62, 34),  # the foldable iPhone Duo, closed; its insets are a guess
+    "duo-open": (626, 890, 62, 34),
+}
+AT_ONCE = max(2, (os.cpu_count() or 4) // 2)  # each size is its own Chrome playing video
+
+# What doesn't fit the phone. Rows that scroll sideways are meant to run off the edge, and
+# what has scrolled up under the status bar isn't stuck there.
+MISFITS = """(top) => {
+  const found = [], wide = document.documentElement.scrollWidth;
+  if (wide > innerWidth) found.push(`page is ${wide}px wide`);
+  const scrolls = (el, axis) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const style = getComputedStyle(p);
+      if (/auto|scroll/.test(axis === 'x' ? style.overflowX : style.overflowY)
+          && (axis === 'x' ? p.scrollWidth > p.clientWidth : p.scrollHeight > p.clientHeight)) return true;
+    }
+    return false;
+  };
+  for (const el of document.querySelectorAll('button, input, textarea, [role=tab]')) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) continue;
+    if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest('[inert]')) continue;
+    if (box.width >= innerWidth && box.height >= innerHeight) continue; // the backdrop behind a sheet
+    const name = el.getAttribute('aria-label') || el.textContent.trim() || el.tagName;
+    if ((box.left < -1 || box.right > innerWidth + 1) && !scrolls(el, 'x')) found.push(`"${name}" runs off the side`);
+    if (box.top < top - 1 && box.height < innerHeight / 2 && !scrolls(el, 'y')) // a clip you tap to pause may fill the screen
+      found.push(`"${name}" is under the status bar`);
+  }
+  return found;
+}"""
 
 
 def shoot(size):
     width, height, top, bottom = SIZES[size]
-    names, errors = [], []
+    names, errors, misfits = [], [], []
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", args=[
             "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
@@ -40,6 +81,7 @@ def shoot(size):
             page.wait_for_timeout(600)  # let things finish sliding in
             page.screenshot(path=str(e2e.SHOTS / f"{size}-{name}.png"))
             names.append(name)
+            misfits.extend(f"{name}: {problem}" for problem in page.evaluate(MISFITS, top))
 
         # with an account
         server = FakeSupabase()
@@ -108,6 +150,8 @@ def shoot(size):
         page.keyboard.press("Escape")
         app.tab("Groups")
         shot("groups")
+        app.button("Join with a code").evaluate("el => el.scrollIntoView({ block: 'center' })")  # the floating bar covers it on short phones
+        shot("groups-cards")
         app.tab("Gyms")
         app.tap("Change home gym", "Find gyms near me")
         app.see("Corner Boulders")
@@ -189,14 +233,15 @@ def shoot(size):
         sheet = browser.new_page(viewport={"width": per_row * (width + 8), "height": rows * (height + 8)})
         sheet.set_content(f"<style>body{{margin:0;display:flex;flex-wrap:wrap;gap:8px;background:#fff}}img{{width:{width}px;height:{height}px}}</style>{images}")
         sheet.screenshot(path=str(e2e.SHOTS / f"sheet-{size}.png"))
-    print(size, "ok" if not errors else errors)
+    print("\n".join([f"{size} ok"] if not errors + misfits else [f"{size}: {problem}" for problem in errors + misfits]))
+    return not errors + misfits
 
 
 if __name__ == "__main__":
     e2e.SHOTS.mkdir(parents=True, exist_ok=True)
-    if len(sys.argv) > 1:
-        shoot(sys.argv[1])
-    else:
-        jobs = [subprocess.Popen([sys.executable, __file__, size]) for size in SIZES]
-        if any([job.wait() for job in jobs]):
-            sys.exit(1)
+    sizes = sys.argv[1:] or list(SIZES)
+    if len(sizes) == 1:
+        sys.exit(0 if shoot(sizes[0]) else 1)
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        codes = list(pool.map(lambda size: subprocess.run([sys.executable, __file__, size]).returncode, sizes))
+    sys.exit(1 if any(codes) else 0)

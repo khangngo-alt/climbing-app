@@ -215,7 +215,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-black">
-      <div className={review ? 'absolute inset-x-0 top-0 bottom-56' : 'absolute inset-0'}>
+      <div className={review ? 'absolute inset-x-0 top-0 bottom-[calc(var(--safe-bottom)+224px)]' : 'absolute inset-0'}>
         {!review ? (
           <CameraPanel ref={camera} facing={facing} onReady={setReady} />
         ) : (
@@ -251,7 +251,7 @@ export function RecorderScreen({ problemId }: { problemId?: string }) {
       )}
 
       {review ? (
-        <div className="absolute inset-x-0 bottom-0 flex h-56 flex-col justify-end gap-2.5 bg-canvas px-4 pt-3 pb-[calc(var(--safe-bottom)+8px)]">
+        <div className="absolute inset-x-0 bottom-0 flex h-[calc(var(--safe-bottom)+224px)] flex-col justify-end gap-2.5 bg-canvas px-4 pt-3 pb-[calc(var(--safe-bottom)+8px)]">
           <div className="flex flex-1 flex-col justify-center">
             {src && measured && length.seconds && trim ? (
               <TrimBar src={src} seconds={length.seconds} trim={trim} onChange={setTrim} />

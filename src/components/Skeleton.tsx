@@ -14,7 +14,7 @@ function PostSkeleton() {
   return (
     <div className="-mx-4 mb-3.5">
       <div className="relative">
-        <Skeleton className="h-[clamp(340px,calc(100dvh-390px),540px)] rounded-3xl" />
+        <Skeleton className="h-[clamp(340px,calc(100dvh-390px),600px)] rounded-3xl" />
         <span className="absolute top-3 left-4 size-10 rounded-full bg-white/8" />
         <span className="absolute top-4 left-17 h-3.5 w-28 rounded-full bg-white/8" />
         <span className="absolute top-9.5 left-17 h-3 w-40 rounded-full bg-white/8" />
