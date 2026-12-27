@@ -79,6 +79,7 @@ There is no linter. `/verify` runs every check, and a Stop hook in `.claude/sett
 - Things still loading show a `Skeleton`, never an empty message. In the e2e script, `server.hold()` and `release()` imitate a slow connection.
 - The e2e script finds elements by visible text and `aria-label`, so changing UI copy or labels means updating `scripts/e2e.py`.
 - Apple's Search API terms bar syncing song previews with video. This is a prototype-only choice; see README before any release.
+- The app's name as a logo is `Logo.tsx`: an SVG with each letter drawn as a climbing hold. Set only its height.
 - `font-display` (Instrument Serif, bundled through `@fontsource`) is for grades and the titles of the climb details and climb pages, nothing else.
 - Every page's top uses the `pt-safe` utility, and tab pages end with `pb-nav` to clear the floating bar (both in `src/index.css`).
 - An iPhone keyboard covers the page without resizing it. `useKeyboardSpace` (in `PhoneFrame`) shrinks the whole app to the space above it; style that state with the `keyboard:` variant. For bottom insets use `var(--safe-bottom)`, not `env(safe-area-inset-bottom)`, so they drop to 0 while typing.

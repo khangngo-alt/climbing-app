@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { Logo } from '../components/Logo';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
@@ -38,7 +39,7 @@ export function Onboarding() {
   };
 
   return (
-    <Screen title="Topout">
+    <Screen title={<Logo className="h-14" />}>
       <p className="text-[15px]">Prop your phone up, film your burns, and see what your friends are sending.</p>
 
       <Card>

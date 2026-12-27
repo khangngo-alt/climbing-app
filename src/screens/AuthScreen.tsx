@@ -1,6 +1,7 @@
 // The front door when nobody is signed in: log in, or make an account.
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 
+import { Logo } from '../components/Logo';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
@@ -79,7 +80,7 @@ export function AuthScreen() {
   }
 
   return (
-    <Screen title="Topout">
+    <Screen title={<Logo className="h-14" />}>
       <p className="text-[15px]">Prop your phone up, film your burns, and see what other climbers are sending.</p>
       <PillTabs label="Account" tabs={PAGES} selected={page} onSelect={setPage} panelId="account-panel" />
       <form id="account-panel" role="tabpanel" aria-labelledby={`tab-${page}`} onSubmit={(e) => void submit(e)} className="flex flex-col gap-3.5">

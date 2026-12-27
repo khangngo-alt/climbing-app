@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { IconButton } from './Button';
 
 /** A tab screen: title at the top, scrolling content below. */
-export function Screen({ title, children }: { title: string; children: ReactNode }) {
+export function Screen({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <div className="flex h-full flex-col pt-safe">
       <header className="flex min-h-13 items-center px-4">

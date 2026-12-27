@@ -1,5 +1,6 @@
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
+import { Logo } from '../components/Logo';
 import { useAccount } from '../lib/account';
 import { useStore } from '../lib/store';
 import type { Profile } from '../types';
@@ -10,7 +11,7 @@ export function WelcomeBack({ profile }: { profile: Profile }) {
   const account = useAccount();
   return (
     <main className="flex h-full flex-col items-center justify-center gap-4 p-6 pt-safe text-center">
-      <p className="text-[30px] leading-none font-black tracking-tighter italic">Topout</p>
+      <Logo className="h-20" />
       <Avatar name={profile.name} photo={profile.photo} size={96} />
       <div className="max-w-full">
         <h1 className="text-[22px] font-extrabold">Welcome back</h1>

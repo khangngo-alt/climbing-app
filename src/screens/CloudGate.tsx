@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, type ReactNode } from 'react';
 
 import { Button } from '../components/Button';
 import { useDialog } from '../components/Dialog';
+import { Logo } from '../components/Logo';
 import { FeedSkeleton, Skeleton } from '../components/Skeleton';
 import { useToast } from '../components/Toast';
 import { useAccount } from '../lib/account';
@@ -14,7 +15,7 @@ import { FinishProfile } from './AuthScreen';
 export function Splash({ children }: { children?: ReactNode }) {
   return (
     <main className="flex h-full flex-col items-center justify-center gap-4 p-6 pt-safe text-center">
-      <p className="text-[30px] leading-none font-black tracking-tighter italic">Topout</p>
+      <Logo className="h-20" />
       {children}
     </main>
   );
@@ -52,7 +53,9 @@ export function CloudGate({ children }: { children: ReactNode }) {
 function Opening() {
   return (
     <main className="flex h-full flex-col overflow-hidden pt-safe">
-      <p className="px-4 pt-3 pb-3.5 text-[30px] leading-none font-black tracking-tighter italic">Topout</p>
+      <div className="px-4 pt-1.5 pb-3">
+        <Logo />
+      </div>
       <Skeleton className="mx-4 h-11 shrink-0 rounded-full" />
       <div className="mt-3 flex flex-col gap-3.5 p-4 pt-1">
         <FeedSkeleton />

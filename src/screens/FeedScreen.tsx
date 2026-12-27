@@ -5,6 +5,7 @@ import { Button, IconButton } from '../components/Button';
 import { Card } from '../components/Card';
 import { useDialog } from '../components/Dialog';
 import { HomeGym } from '../components/HomeGym';
+import { Logo } from '../components/Logo';
 import { PostCard } from '../components/PostCard';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { FeedSkeleton } from '../components/Skeleton';
@@ -31,7 +32,9 @@ export function FeedScreen() {
   return (
     <div className="flex h-full flex-col pt-safe">
       <header className="flex items-center justify-between pt-1.5 pr-2 pb-2 pl-4">
-        <h1 className="text-[30px] leading-none font-black tracking-tighter italic">Topout</h1>
+        <h1>
+          <Logo />
+        </h1>
         <div className="flex">
           <IconButton
             icon="bell"
