@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 
 import { Avatar } from '../../components/Avatar';
+import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Icon } from '../../components/Icon';
 import { useClimbers } from '../../hooks/useClimbers';
@@ -19,7 +20,7 @@ export function GroupsPage() {
   const { state } = useStore();
   const nav = useNav();
   const openSheet = (name: SheetName) => nav.open({ kind: 'sheet', name });
-  const { climbers: everyone } = useClimbers();
+  const { climbers: everyone, publicGroups } = useClimbers();
   const climbers = everyone.filter((c) => !state.blockedIds.includes(c.id));
   const [first, second, ...rest] = climbers.map((c) => firstName(c.name));
   const social = !first
@@ -34,45 +35,49 @@ export function GroupsPage() {
     <>
       <Leaderboard />
       <div className="grid grid-cols-2 gap-3">
-        <Tile onClick={() => openSheet('friends')}>
-          {climbers.length === 0 && <TileIcon name="me" />}
-          <span className="flex">
-            {climbers.slice(0, 3).map((c) => (
-              <span key={c.id} className="-mr-2.5 rounded-full ring-3 ring-card">
-                <Avatar name={c.name} photo={c.photo} />
-              </span>
-            ))}
-          </span>
-          <span className="text-[15px] leading-snug font-bold">{social}</span>
-        </Tile>
-        <Tile onClick={() => openSheet('people')}>
-          <TileIcon name="me" />
-          <span className="text-[15px] leading-snug font-bold">Meet New People</span>
-          <span className="text-[13px] text-muted">{state.profile!.gymId ? `Climbers and groups at ${gymName(state.profile!.gymId)}` : 'Climbers and groups at your gym'}</span>
-        </Tile>
-
-        <div className="flex flex-col rounded-2xl bg-card">
-          <button
-            type="button"
-            onClick={() => openSheet('createGroup')}
-            className="flex flex-1 flex-col items-start gap-2.5 rounded-t-2xl p-3.5 pb-2 text-left active:opacity-70"
-          >
-            <TileIcon name="climb" />
-            <span className="text-[15px] font-bold">Create a Group</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openSheet('joinGroup')}
-            className="min-h-11 rounded-b-2xl px-3.5 pb-1 text-left text-[13px] font-semibold text-accent active:opacity-70"
-          >
+        <FindCard
+          top={
+            climbers.length === 0 ? (
+              <TileIcon name="me" />
+            ) : (
+              climbers.slice(0, 3).map((c) => (
+                <span key={c.id} className="-mr-2.5 rounded-full ring-3 ring-card">
+                  <Avatar name={c.name} photo={c.photo} />
+                </span>
+              ))
+            )
+          }
+          title="With Your Friends"
+          detail={social}
+          onOpen={() => openSheet('friends')}
+          action="Create a Group"
+          onAction={() => openSheet('createGroup')}
+        >
+          <button type="button" onClick={() => openSheet('joinGroup')} className="min-h-11 text-[13px] font-semibold active:opacity-70">
             Join with a code
           </button>
-        </div>
-        <Tile onClick={() => openSheet('findGroups')}>
-          <TileIcon name="search" />
-          <span className="text-[15px] font-bold">Find a Group</span>
-          <span className="text-[13px] text-muted">Browse public climbing groups</span>
-        </Tile>
+        </FindCard>
+        <FindCard
+          top={
+            publicGroups.length === 0 ? (
+              <TileIcon name="search" />
+            ) : (
+              <>
+                <span className="truncate rounded-lg bg-raised px-2 py-1 text-[13px] text-muted">{publicGroups[0].name}</span>
+                {publicGroups.length > 1 && <span className="shrink-0 rounded-lg bg-raised px-2 py-1 text-[13px] text-muted">+{publicGroups.length - 1}</span>}
+              </>
+            )
+          }
+          title="Meet New People"
+          detail={`Climbers and groups at ${state.profile!.gymId ? gymName(state.profile!.gymId) : 'your gym'}`}
+          onOpen={() => openSheet('people')}
+          action="Find a Group"
+          onAction={() => openSheet('findGroups')}
+        >
+          <p className="flex min-h-11 items-center justify-center text-[13px] text-muted">
+            {publicGroups.length === 0 ? 'No public groups yet' : plural(publicGroups.length, 'public group')}
+          </p>
+        </FindCard>
       </div>
 
       {state.groups.length > 0 && (
@@ -129,15 +134,40 @@ function Leaderboard() {
   );
 }
 
-function Tile({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+/** Half the page's width: the words open a list of people, the button is about groups, and one more line goes below. */
+function FindCard({
+  top,
+  title,
+  detail,
+  onOpen,
+  action,
+  onAction,
+  children,
+}: {
+  top: ReactNode;
+  title: string;
+  detail: string;
+  onOpen: () => void;
+  action: string;
+  onAction: () => void;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-32 flex-col items-start gap-2 rounded-2xl bg-card p-3.5 text-left press">
+    <div className="flex min-w-0 flex-col rounded-2xl border border-line bg-card p-3.5 pb-1">
+      <button type="button" onClick={onOpen} className="flex flex-1 flex-col items-start gap-1 pb-3.5 text-left active:opacity-70">
+        <span className="mb-1.5 flex h-9 max-w-full items-center gap-1.5">{top}</span>
+        <span className="text-[15px] leading-snug font-bold">{title}</span>
+        <span className="text-[13px] leading-snug text-muted">{detail}</span>
+      </button>
+      <Button kind="primary" onClick={onAction} className="rounded-full! px-1!">
+        {action}
+      </Button>
       {children}
-    </button>
+    </div>
   );
 }
 
-function TileIcon({ name }: { name: 'me' | 'climb' | 'search' }) {
+function TileIcon({ name }: { name: 'me' | 'search' }) {
   return (
     <span className="flex size-9 items-center justify-center rounded-full bg-raised text-accent">
       <Icon name={name} size={18} />
