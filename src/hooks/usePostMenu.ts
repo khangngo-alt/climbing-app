@@ -1,4 +1,4 @@
-import { useDialog } from '../components/Dialog';
+import { useDialog, useMenu } from '../components/Dialog';
 import { useToast } from '../components/Toast';
 import { ME, TRASH_DAYS } from '../lib/logic';
 import { useNav } from '../lib/nav';
@@ -6,15 +6,16 @@ import { useStore } from '../lib/store';
 import type { Post } from '../types';
 import { useClimbers } from './useClimbers';
 
-/** Opens a post's ··· menu: edit, pin or delete your own; message, report or block for anyone else's. */
-export function usePostMenu(): (post: Post, onDeleted?: () => void) => void {
+/** Opens a post's menu over its ··· button: edit, pin or delete your own; message, report or block for anyone else's. */
+export function usePostMenu(): (post: Post, button: HTMLElement, onDeleted?: () => void) => void {
   const { state, dispatch, cloud } = useStore();
   const { nameOf } = useClimbers();
   const nav = useNav();
   const dialog = useDialog();
+  const openMenu = useMenu();
   const toast = useToast();
 
-  return (post, onDeleted) => {
+  return (post, button, onDeleted) => {
     const mine = post.authorId === ME;
     const author = mine ? (state.profile?.name ?? 'You') : nameOf(post.authorId);
 
@@ -52,20 +53,19 @@ export function usePostMenu(): (post: Post, onDeleted?: () => void) => void {
       });
     };
 
-    dialog({
-      title: mine ? 'Your post' : `${author}'s post`,
-      choices: mine
+    openMenu({
+      label: mine ? 'Your post' : `${author}'s post`,
+      button,
+      items: mine
         ? [
-            { label: 'Edit post', kind: 'primary', onClick: edit },
-            { label: pinned ? 'Unpin from profile' : 'Pin to profile', onClick: pin },
-            { label: 'Delete post', kind: 'danger', onClick: remove },
-            { label: 'Cancel' },
+            { label: 'Edit', icon: 'edit', onClick: edit },
+            { label: pinned ? 'Unpin from profile' : 'Pin to profile', icon: 'pushpin', onClick: pin },
+            { label: 'Delete', icon: 'trash', danger: true, onClick: remove },
           ]
         : [
-            { label: `Message ${author}`, onClick: () => nav.open({ kind: 'chat', withId: post.authorId }) },
-            { label: 'Report post', kind: 'danger', onClick: report },
-            { label: `Block ${author}`, kind: 'danger', onClick: () => dispatch({ type: 'block', climberId: post.authorId }) },
-            { label: 'Cancel' },
+            { label: `Message ${author}`, icon: 'comment', onClick: () => nav.open({ kind: 'chat', withId: post.authorId }) },
+            { label: 'Report', icon: 'flag', danger: true, onClick: report },
+            { label: `Block ${author}`, icon: 'block', danger: true, onClick: () => dispatch({ type: 'block', climberId: post.authorId }) },
           ],
     });
   };

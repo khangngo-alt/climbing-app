@@ -1,41 +1,21 @@
-import { useClimbers } from '../hooks/useClimbers';
-import { useNow } from '../hooks/useNow';
 import { usePostMenu } from '../hooks/usePostMenu';
-import { ME, postDate } from '../lib/logic';
-import { isPlayable } from '../lib/musicService';
+import { ME } from '../lib/logic';
 import { useNav } from '../lib/nav';
-import { useStore } from '../lib/store';
 import type { Post } from '../types';
-import { Avatar } from './Avatar';
 import { IconButton } from './Button';
 import { HoldGlow } from './ClimbGrid';
-import { ClimbSummary } from './ClimbSummary';
-import { MusicLine } from './MusicLine';
 import { PostActions, useLike } from './PostActions';
+import { ClipFooter, ClipHeader, PostWords, songAt, useAuthor } from './PostParts';
 import { VideoClip } from './VideoClip';
 
 /** A post in the feed: the clip edge to edge with everything about the climb on it, and people's words below. */
 export function PostCard({ post }: { post: Post }) {
-  const { state } = useStore();
-  const { find, nameOf: climberName } = useClimbers();
   const nav = useNav();
   const openMenu = usePostMenu();
   const like = useLike(post);
-  const now = useNow();
+  const { name } = useAuthor(post.authorId);
   const mine = post.authorId === ME;
-  const author = mine ? (state.profile?.name ?? 'You') : climberName(post.authorId);
-  const tagged = (post.taggedIds ?? []).filter((id) => !state.blockedIds.includes(id));
-  const username = mine ? state.profile?.username : find(post.authorId)?.username;
   const { music, video } = post;
-  const handle = <span className="tracking-tight text-white/60">@{username}</span>;
-  // the player writes this line itself, because it knows whether the song is playing
-  const playerNamesSong = video !== undefined && isPlayable(music);
-
-  const summary = (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-linear-to-t from-black/90 via-black/60 to-transparent pt-20 pr-14 pb-4 pl-4">
-      <ClimbSummary climb={post} />
-    </div>
-  );
 
   return (
     <article>
@@ -48,46 +28,27 @@ export function PostCard({ post }: { post: Post }) {
             onActivate={() => nav.setActiveClip(post.id)}
             quiet
             watchId={post.id}
-            // under the name; lines up with the header below
-            musicAt="top-[34px] left-[68px] right-14"
+            musicAt={songAt(mine)}
             like={like}
             // short enough that the first caption shows above the floating bar
             height="clamp(340px, calc(100dvh - 390px), 540px)"
           >
-            {summary}
+            <ClipFooter climb={post} />
           </VideoClip>
         ) : (
           <div className="relative h-60">
             <HoldGlow color={post.color} />
-            {summary}
+            <ClipFooter climb={post} />
           </div>
         )}
-
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 bg-linear-to-b from-black/85 via-black/55 to-transparent pt-3 pr-1 pb-10 pl-4 text-white">
-          <Avatar name={author} photo={mine ? state.profile?.photo : find(post.authorId)?.photo} size={40} />
-          <div className="min-w-0 flex-1">
-            <p className="flex h-5.5 items-baseline gap-1.5 text-[17px] leading-5.5 font-semibold">
-              <span className="truncate">{author}</span>
-              {music.kind !== 'none' && <span className="max-w-1/2 shrink-0 truncate text-[13px] font-normal">{handle}</span>}
-            </p>
-            {music.kind === 'none' ? <p className="truncate text-[14px] leading-5">{handle}</p> : !playerNamesSong && <MusicLine music={music} />}
-          </div>
-          <IconButton icon="more" label={`Options for ${author}'s post`} onClick={() => openMenu(post)} className="pointer-events-auto text-white" />
-        </header>
+        <ClipHeader authorId={post.authorId} music={music} hasClip={video !== undefined} audience={mine ? (post.audience ?? 'friends') : undefined}>
+          <IconButton icon="more" label={`Options for ${name}'s post`} onClick={(e) => openMenu(post, e.currentTarget)} className="pointer-events-auto text-white" />
+        </ClipHeader>
       </div>
 
       <div className="flex flex-col gap-1 px-4 pt-1.5">
         <PostActions post={post} like={like} />
-        {post.caption && (
-          <p className="text-[15px] leading-snug break-words">
-            <span className="mr-1.5 font-semibold">{author}</span>
-            <span className="text-chalk/75">{post.caption}</span>
-          </p>
-        )}
-        {tagged.length > 0 && <p className="text-[13px] text-muted">With {tagged.map(climberName).join(', ')}</p>}
-        <p className="text-[13px] text-muted">
-          <time dateTime={new Date(post.createdAt).toISOString()}>{postDate(post.createdAt, now)}</time>
-        </p>
+        <PostWords authorId={post.authorId} caption={post.caption} taggedIds={post.taggedIds} at={post.createdAt} />
       </div>
     </article>
   );

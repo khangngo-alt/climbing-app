@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type RefO
 
 import { isPlayable, playMusic, type MusicHandle } from '../lib/musicService';
 import type { Music, Trim } from '../types';
+import { ClipBlur, drawBlur } from './ClipBlur';
 import { Icon } from './Icon';
 import { MusicBadge } from './MusicBadge';
 import { MusicLine } from './MusicLine';
@@ -36,15 +37,17 @@ export function ClipPlayer({
   trim?: Trim;
   music: Music;
   quiet?: boolean;
-  /** show the whole picture, with bars if needed, instead of filling the box */
+  /** never crop, not even clips filmed upright */
   whole?: boolean;
   /** where to name the music on one line (position classes), instead of the badge at the bottom */
   musicAt?: string;
   double?: DoubleTap;
 }) {
   const video = useRef<HTMLVideoElement>(null);
+  const blur = useRef<HTMLCanvasElement>(null);
   const sound = useRef<MusicHandle | null>(null);
   const [wide, setWide] = useState(false); // filmed sideways: filling a tall box would cut most of it off
+  const uncropped = whole || wide;
   const [paused, setPaused] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [soundOn, setSoundOn] = useState(!quiet);
@@ -156,7 +159,8 @@ export function ClipPlayer({
       : undefined;
 
   return (
-    <div className="relative size-full">
+    <div className="relative size-full overflow-hidden">
+      {uncropped && <ClipBlur ref={blur} />}
       <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={tap} className="relative block size-full">
         <video
           ref={video}
@@ -168,12 +172,15 @@ export function ClipPlayer({
             setWide(e.currentTarget.videoWidth > e.currentTarget.videoHeight);
             if (trim) toStart();
           }}
-          onTimeUpdate={(e) => e.currentTarget.currentTime >= endSec && toStart()}
+          onTimeUpdate={(e) => {
+            drawBlur(blur.current, e.currentTarget);
+            if (e.currentTarget.currentTime >= endSec) toStart();
+          }}
           onEnded={() => {
             toStart();
             playVideo();
           }}
-          className={`size-full ${whole || wide ? 'object-contain' : 'object-cover'}`}
+          className={`size-full ${uncropped ? 'object-contain' : 'object-cover'}`}
         />
         {paused && (
           <span className="absolute inset-0 flex items-center justify-center text-white">

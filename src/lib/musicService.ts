@@ -15,7 +15,7 @@
 // People without a subscription get the preview, same as in a browser.
 import { LOOPS } from '../data/media';
 import type { Music, Song } from '../types';
-import { bandLevels, mixArtists, parseChart, parseSongs } from './logic';
+import { bandLevels, mixArtists, parseChart, parseSongs, soundBars } from './logic';
 
 type TopoutMusicPlugin = {
   search(options: { term: string; limit: number }): Promise<{ songs: Song[] }>;
@@ -118,6 +118,26 @@ export async function canPlayFullSongs(): Promise<boolean> {
   }
 }
 
+export const WAVE_BARS = 72;
+const waves = new Map<string, Promise<number[]>>();
+
+/** How loud a preview is from start to end, as bars. Rejects if it can't be downloaded or read. */
+export function waveform(previewUrl: string): Promise<number[]> {
+  let bars = waves.get(previewUrl);
+  if (!bars) {
+    bars = (async () => {
+      const response = await fetch(previewUrl);
+      if (!response.ok) throw new Error(`Preview request failed (${response.status})`);
+      // an offline context can decode without a tap, and a low rate is plenty for bars
+      const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await response.arrayBuffer());
+      return soundBars(sound.getChannelData(0), WAVE_BARS);
+    })();
+    waves.set(previewUrl, bars);
+    bars.catch(() => waves.delete(previewUrl)); // so opening the song again tries again
+  }
+  return bars;
+}
+
 // ------------------------------------------------------------------ playing
 
 export type MusicHandle = {
@@ -126,6 +146,10 @@ export type MusicHandle = {
   stop: () => void;
   /** Play another part of the same preview, without loading it again. */
   move: (startSec: number, durationSec: number) => void;
+  /** Seconds into the preview, or null if we can't tell (not loaded yet, or a full song). */
+  position: () => number | null;
+  /** Jump to this many seconds into the preview. */
+  seek: (sec: number) => void;
 };
 
 // One audio element for the whole app, so two songs can never overlap. Reusing it
@@ -269,6 +293,10 @@ export function playMusic(music: PlayableMusic, onBlocked: () => void): MusicHan
       endSec = start + duration;
       // before that, loading it does the seeking
       if (!stopped && player && player.readyState > 0) player.currentTime = start;
+    },
+    position: () => (!stopped && player && player.readyState > 0 ? player.currentTime : null),
+    seek: (sec) => {
+      if (!stopped && player && player.readyState > 0) player.currentTime = sec;
     },
   };
   current = handle;

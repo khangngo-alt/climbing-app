@@ -331,6 +331,33 @@ export function clampSegment(segment: Segment, songSec: number): Segment {
   return { durationSec, startTimeSec: clamp(Math.round(segment.startTimeSec * 10) / 10, 0, Math.floor(songSec - durationSec)) };
 }
 
+/** Drag one edge of a segment while the other stays put. */
+export function moveEdge({ startTimeSec, durationSec }: Segment, edge: 'start' | 'end', toSec: number, songSec: number): Segment {
+  const endSec = startTimeSec + durationSec;
+  const room = Math.min(MAX_CLIP_SEC, Math.floor(edge === 'start' ? endSec : songSec - startTimeSec));
+  const next = clamp(Math.round(edge === 'start' ? endSec - toSec : toSec - startTimeSec), MIN_SONG_SEC, room);
+  return clampSegment({ durationSec: next, startTimeSec: edge === 'start' ? endSec - next : startTimeSec }, songSec);
+}
+
+/** The next length when tapping through the usual ones. */
+export function nextLength(durationSec: number, songSec: number): number {
+  const lengths = [10, 15, 30].filter((n) => n <= songSec);
+  return lengths.find((n) => n > durationSec) ?? lengths[0] ?? durationSec;
+}
+
+/** Sound as a row of bars: how loud each stretch is, 0 to 1, against the loudest one. */
+export function soundBars(samples: ArrayLike<number>, count: number): number[] {
+  const loudness = Array.from({ length: count }, (_, i) => {
+    const from = Math.floor((i * samples.length) / count);
+    const to = Math.floor(((i + 1) * samples.length) / count);
+    let sum = 0;
+    for (let n = from; n < to; n++) sum += samples[n] ** 2;
+    return to > from ? Math.sqrt(sum / (to - from)) : 0;
+  });
+  const loudest = Math.max(...loudness);
+  return loudness.map((n) => (loudest > 0 ? n / loudest : 0));
+}
+
 /** Turn Apple's search response into songs, skipping anything we couldn't play. */
 export function parseSongs(data: unknown): Song[] {
   const results = (data as { results?: unknown } | null)?.results;

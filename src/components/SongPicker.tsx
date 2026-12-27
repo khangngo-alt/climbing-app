@@ -18,7 +18,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 export type PickedSong = { song: Song; startTimeSec: number; durationSec: number; previewStartSec?: number };
 
-/** Full-screen: find a song, then choose which part of it to use. */
+/** Find a song on a full screen, then choose which part of it to use in a sheet over the page. */
 export function SongPicker({
   picked,
   onPick,
@@ -52,73 +52,68 @@ export function SongPicker({
   const answer = result?.term === term ? result : null;
   const pickSong = (song: Song) => setChosen({ song, startTimeSec: 0, durationSec: 15 });
 
+  if (chosen) {
+    return (
+      <SongScrubber
+        picked={chosen}
+        onBack={() => setChosen(null)}
+        onClose={onClose}
+        onRemove={picked ? () => onPick({ kind: 'none' }, null) : undefined}
+        onDone={(next) => {
+          const { song, ...part } = next;
+          const { lengthSec: _, ...facts } = song;
+          onPick({ kind: 'song', ...facts, ...part }, next);
+        }}
+      />
+    );
+  }
   return (
     <div role="dialog" aria-modal="true" aria-label="Add music" className="absolute inset-0 z-30 flex flex-col bg-canvas pt-safe">
-      {chosen ? (
-        <>
-          <header className="flex min-h-13 items-center justify-between px-1">
-            <IconButton icon="back" label="Back to search" onClick={() => setChosen(null)} />
-            <h1 className="text-[17px] font-bold">Pick your moment</h1>
-            <IconButton icon="close" label="Close music" onClick={onClose} />
-          </header>
-          <SongScrubber
-            picked={chosen}
-            onDone={(next) => {
-              const { song, ...part } = next;
-              const { lengthSec: _, ...facts } = song;
-              onPick({ kind: 'song', ...facts, ...part }, next);
-            }}
+      <div className="mb-2 flex items-center pr-1 pl-4">
+        <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-raised px-4 text-muted">
+          <Icon name="search" size={18} />
+          <input
+            type="search"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Search music"
+            aria-label="Search music"
+            autoCorrect="off"
+            className="min-w-0 flex-1 bg-transparent text-base text-chalk outline-none"
           />
-        </>
-      ) : (
-        <>
-          <div className="mb-2 flex items-center pr-1 pl-4">
-            <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-raised px-4 text-muted">
-              <Icon name="search" size={18} />
-              <input
-                type="search"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="Search music"
-                aria-label="Search music"
-                autoCorrect="off"
-                className="min-w-0 flex-1 bg-transparent text-base text-chalk outline-none"
-              />
-            </label>
-            <IconButton icon="close" label="Close music" onClick={onClose} />
-          </div>
-          {!term && <PillTabs label="Music" tabs={TABS} selected={tab} onSelect={setTab} panelId="song-panel" />}
-          <div
-            key={term ? 'search' : tab}
-            id="song-panel"
-            role={term ? undefined : 'tabpanel'}
-            aria-labelledby={term ? undefined : `tab-${tab}`}
-            className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-8"
-          >
-            {!term ? (
+        </label>
+        <IconButton icon="close" label="Close music" onClick={onClose} />
+      </div>
+      {!term && <PillTabs label="Music" tabs={TABS} selected={tab} onSelect={setTab} panelId="song-panel" />}
+      <div
+        key={term ? 'search' : tab}
+        id="song-panel"
+        role={term ? undefined : 'tabpanel'}
+        aria-labelledby={term ? undefined : `tab-${tab}`}
+        className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-8"
+      >
+        {!term ? (
+          <>
+            {tab === 'saved' ? <Saved onPick={pickSong} /> : <ReadyList key={tab} list={tab} onPick={pickSong} />}
+            {tab === 'recommended' && (
               <>
-                {tab === 'saved' ? <Saved onPick={pickSong} /> : <ReadyList key={tab} list={tab} onPick={pickSong} />}
-                {tab === 'recommended' && (
-                  <>
-                    <h2 className="px-2 pt-4 pb-1 text-[13px] font-semibold text-muted">Topout originals</h2>
-                    {(Object.keys(LOOPS) as LoopId[]).map((id) => (
-                      <Row key={id} title={LOOPS[id].title} detail={LOOPS[id].mood} onClick={() => onPick({ kind: 'loop', id }, null)} />
-                    ))}
-                  </>
-                )}
+                <h2 className="px-2 pt-4 pb-1 text-[13px] font-semibold text-muted">Topout originals</h2>
+                {(Object.keys(LOOPS) as LoopId[]).map((id) => (
+                  <Row key={id} title={LOOPS[id].title} detail={LOOPS[id].mood} onClick={() => onPick({ kind: 'loop', id }, null)} />
+                ))}
               </>
-            ) : !answer ? (
-              <Note>Searching…</Note>
-            ) : answer.songs === null ? (
-              <Note>Couldn’t reach Apple Music search. Check your connection, then try again.</Note>
-            ) : answer.songs.length === 0 ? (
-              <Note>No songs found for “{term}”.</Note>
-            ) : (
-              <Songs songs={answer.songs} onPick={pickSong} />
             )}
-          </div>
-        </>
-      )}
+          </>
+        ) : !answer ? (
+          <Note>Searching…</Note>
+        ) : answer.songs === null ? (
+          <Note>Couldn’t reach Apple Music search. Check your connection, then try again.</Note>
+        ) : answer.songs.length === 0 ? (
+          <Note>No songs found for “{term}”.</Note>
+        ) : (
+          <Songs songs={answer.songs} onPick={pickSong} />
+        )}
+      </div>
     </div>
   );
 }
@@ -160,7 +155,7 @@ function ReadyList({ list, onPick }: { list: SongList; onPick: (song: Song) => v
 function Saved({ onPick }: { onPick: (song: Song) => void }) {
   const { savedSongs } = useStore().state;
   return savedSongs.length === 0 ? (
-    <Note>Tap the heart on a song to keep it here for your next send.</Note>
+    <Note>Tap the bookmark on a song to keep it here for your next send.</Note>
   ) : (
     <Songs songs={savedSongs} onPick={onPick} />
   );
@@ -180,7 +175,7 @@ function Songs({ songs, onPick }: { songs: Song[]; onPick: (song: Song) => void 
           onClick={() => dispatch({ type: 'toggleSavedSong', song })}
           className={`flex size-11 shrink-0 items-center justify-center press ${saved ? 'text-accent' : 'text-muted'}`}
         >
-          <Icon name="like" size={20} filled={saved} />
+          <Icon name="bookmark" size={20} filled={saved} />
         </button>
       </div>
     );

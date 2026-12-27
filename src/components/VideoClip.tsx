@@ -30,7 +30,7 @@ export function VideoClip({
   onActivate: () => void;
   /** pixels, or any CSS length */
   height?: number | string;
-  /** take up the whole box around it, showing the whole picture */
+  /** take up the whole box around it */
   fill?: boolean;
   /** start without the clip's own sound */
   quiet?: boolean;
@@ -61,9 +61,9 @@ export function VideoClip({
       ) : (
         <>
           {/* stays behind the player until its first frame, unless that would take a second player */}
-          {(!playing || hasPicture(video)) && <ClipThumb video={video} src={src} whole={fill ? true : 'wide'} />}
+          {(!playing || hasPicture(video)) && <ClipThumb video={video} src={src} whole />}
           {playing ? (
-            <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} musicAt={musicAt} whole={fill} double={double} />
+            <ClipPlayer src={src} trim={video.trim} music={music} quiet={quiet} musicAt={musicAt} double={double} />
           ) : (
             <button
               type="button"

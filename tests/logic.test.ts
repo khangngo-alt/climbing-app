@@ -5,6 +5,9 @@ import { test } from 'node:test';
 import {
   bandLevels,
   moveBars,
+  moveEdge,
+  nextLength,
+  soundBars,
   bestClip,
   chatList,
   gymPosts,
@@ -224,6 +227,33 @@ test('song segments stay 5 to 30 seconds and inside the song', () => {
   assert.deepEqual(clampSegment({ startTimeSec: 28, durationSec: 15 }, PREVIEW_SEC), { startTimeSec: 15, durationSec: 15 });
   assert.deepEqual(clampSegment({ startTimeSec: 8.34, durationSec: 5 }, PREVIEW_SEC), { startTimeSec: 8.3, durationSec: 5 }); // smooth to drag
   assert.deepEqual(clampSegment({ startTimeSec: 4, durationSec: 20 }, 10), { startTimeSec: 0, durationSec: 10 });
+});
+
+test('dragging one edge of a song part leaves the other where it is', () => {
+  const part = { startTimeSec: 10, durationSec: 15 };
+  assert.deepEqual(moveEdge(part, 'start', 4, 30), { startTimeSec: 4, durationSec: 21 });
+  assert.deepEqual(moveEdge(part, 'end', 20.2, 30), { startTimeSec: 10, durationSec: 10 });
+  assert.deepEqual(moveEdge(part, 'start', 24, 30), { startTimeSec: 20, durationSec: 5 }); // no shorter than 5 seconds
+  assert.deepEqual(moveEdge(part, 'end', 0, 30), { startTimeSec: 10, durationSec: 5 });
+  assert.deepEqual(moveEdge(part, 'start', -9, 30), { startTimeSec: 0, durationSec: 25 });
+  assert.deepEqual(moveEdge(part, 'end', 99, 30), { startTimeSec: 10, durationSec: 20 });
+  assert.deepEqual(moveEdge({ startTimeSec: 60, durationSec: 15 }, 'end', 200, 200), { startTimeSec: 60, durationSec: 30 }); // no longer than 30
+  assert.deepEqual(moveEdge({ startTimeSec: 60, durationSec: 15 }, 'start', 0, 200), { startTimeSec: 45, durationSec: 30 });
+  assert.deepEqual(moveEdge({ startTimeSec: 2, durationSec: 8 }, 'end', 30, 12), { startTimeSec: 2, durationSec: 10 }); // a short song
+  assert.deepEqual(moveEdge({ startTimeSec: 0, durationSec: 4 }, 'end', 2, 4), { startTimeSec: 0, durationSec: 4 });
+});
+
+test('tapping the length steps through the ones that fit', () => {
+  assert.deepEqual([5, 10, 15, 22, 30].map((n) => nextLength(n, 30)), [10, 15, 30, 30, 10]);
+  assert.equal(nextLength(15, 20), 10);
+  assert.equal(nextLength(6, 6), 6);
+});
+
+test('sound becomes bars measured against its loudest part', () => {
+  assert.deepEqual(soundBars([0, 0, 0.5, -0.5, 0.25, 0.25], 3), [0, 1, 0.5]);
+  assert.deepEqual(soundBars(new Float32Array(100), 4), [0, 0, 0, 0]);
+  assert.equal(soundBars([1], 5).length, 5); // fewer samples than bars
+  assert.ok(soundBars([1], 5).every((n) => n >= 0 && n <= 1));
 });
 
 test('song search keeps only songs we can play', () => {

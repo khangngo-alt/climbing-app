@@ -4,15 +4,14 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 
 import { Button, IconButton } from '../components/Button';
 import { HoldGlow } from '../components/ClimbGrid';
-import { ClimbSummary } from '../components/ClimbSummary';
+import { Icon } from '../components/Icon';
 import { PostActions, useLike } from '../components/PostActions';
+import { ClipFooter, ClipHeader, PostWords, songAt, useAuthor } from '../components/PostParts';
 import { VideoClip } from '../components/VideoClip';
-import { useClimbers } from '../hooks/useClimbers';
 import { useDraftActions } from '../hooks/useDraftActions';
-import { useNow } from '../hooks/useNow';
 import { usePostMenu } from '../hooks/usePostMenu';
 import { myClimbs, type MyClimb } from '../lib/grid';
-import { climbName, ME, outcomeOf, postDate, visiblePosts } from '../lib/logic';
+import { climbName, ME, outcomeOf, visiblePosts } from '../lib/logic';
 import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 
@@ -23,9 +22,7 @@ const clipOf = (id: string) => `view ${id}`;
 export function ClimbView({ id, onTop, single = false }: { id: string; onTop: boolean; single?: boolean }) {
   const { state } = useStore();
   const nav = useNav();
-  const openMenu = usePostMenu();
   const scroller = useRef<HTMLDivElement>(null);
-  const { nameOf } = useClimbers();
   const climbs = single
     ? visiblePosts(state, null).filter((p) => p.id === id).map((climb): MyClimb => ({ kind: 'post', id, at: climb.createdAt, climb }))
     : myClimbs(state, ME);
@@ -35,7 +32,7 @@ export function ClimbView({ id, onTop, single = false }: { id: string; onTop: bo
   const index = items.findIndex((c) => c.id === id);
   const item = items[index];
   const post = item?.kind === 'post' ? item.climb : undefined;
-  const author = post && post.authorId !== ME ? nameOf(post.authorId) : null;
+  const author = post && post.authorId !== ME ? post.authorId : null;
 
   const play = useEffectEvent(() => nav.setActiveClip(clipOf(id)));
   useEffect(() => {
@@ -88,70 +85,73 @@ export function ClimbView({ id, onTop, single = false }: { id: string; onTop: bo
       role="dialog"
       aria-modal="true"
       aria-label={`${climbName(item.climb)}, ${outcomeOf(item.climb)}`}
-      className="absolute inset-0 animate-appear overflow-hidden bg-black motion-reduce:animate-none"
+      className="absolute inset-0 flex animate-appear flex-col overflow-hidden bg-canvas pt-safe motion-reduce:animate-none"
     >
-      <div ref={scroller} className="size-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none]">
+      <header className="relative flex min-h-11 shrink-0 items-center justify-center px-16 pb-2.5">
+        <button type="button" aria-label="Close" onClick={nav.close} className="absolute top-0 left-4 flex size-11 items-center justify-center rounded-full border border-white/10 bg-raised press">
+          <Icon name="back" />
+        </button>
+        <h1 className="truncate font-display text-[32px] leading-11">
+          {!post ? 'Draft' : author ? 'Climb' : post.audience === 'me' ? 'Only you' : 'Your climb'}
+          <span className="text-accent">.</span>
+        </h1>
+      </header>
+      <div ref={scroller} className="min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none]">
         {items.map((c, i) => (
-          <section key={c.id} data-climb={c.id} inert={i !== index} aria-hidden={i !== index} className="relative h-full snap-start snap-always overflow-hidden">
+          <section key={c.id} data-climb={c.id} inert={i !== index} aria-hidden={i !== index} className="h-full snap-start snap-always overflow-hidden">
             {Math.abs(i - index) <= 1 && <ClimbPage item={c} />}
           </section>
         ))}
       </div>
-
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-linear-to-b from-black/75 to-transparent px-2 pt-safe pb-8 *:pointer-events-auto">
-        <IconButton icon="close" label="Close" onClick={nav.close} className="text-white" />
-        <p className="text-[15px] font-semibold text-white">
-          {author ?? (post ? (post.audience === 'me' ? 'Only you' : 'Your climb') : 'Draft')}
-        </p>
-        {post ? (
-          <IconButton icon="more" label={author ? `Options for ${author}'s post` : 'Options for your post'} onClick={() => openMenu(post, nav.close)} className="text-white" />
-        ) : (
-          <span className="size-11" />
-        )}
-      </header>
     </div>
   );
 }
 
+/** The clip takes whatever height the words and buttons below it leave. */
 function ClimbPage({ item }: { item: MyClimb }) {
-  const { state } = useStore();
   const nav = useNav();
-  const { nameOf } = useClimbers();
-  const now = useNow();
+  const openMenu = usePostMenu();
   const draftActions = useDraftActions();
   const { id, climb } = item;
-  const like = useLike(item.kind === 'post' ? item.climb : undefined);
-  const tagged = (climb.taggedIds ?? []).filter((t) => !state.blockedIds.includes(t));
+  const post = item.kind === 'post' ? item.climb : undefined;
+  const authorId = post?.authorId ?? ME;
+  const mine = post?.authorId === ME;
+  const { name } = useAuthor(authorId);
+  const like = useLike(post);
   return (
-    <>
-      {climb.video ? (
-        <VideoClip
-          video={climb.video}
-          music={climb.music}
-          active={nav.activeClip === clipOf(id)}
-          onActivate={() => nav.setActiveClip(clipOf(id))}
-          fill
-          musicAt="top-[calc(env(safe-area-inset-top)+58px)] inset-x-4 justify-center"
-          like={item.kind === 'post' ? like : undefined}
-        />
-      ) : (
-        <HoldGlow color={climb.color} />
-      )}
-
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-2 bg-linear-to-t from-black/90 via-black/70 to-transparent px-4 pt-20 pb-[calc(var(--safe-bottom)+16px)] text-white [&_button]:pointer-events-auto">
-        <ClimbSummary climb={climb} />
-        {climb.caption && <p className="line-clamp-3 text-[16px] leading-snug break-words">{climb.caption}</p>}
-        {tagged.length > 0 && <p className="text-[13px] text-white/75">With {tagged.map(nameOf).join(', ')}</p>}
-        {climb.music.kind === 'tag' && <p className="text-[13px] text-white/75">{climb.music.title}</p>}
-        {item.kind === 'post' ? (
-          <>
-            <p className="text-[13px] text-white/75">
-              <time dateTime={new Date(item.at).toISOString()}>{postDate(item.at, now)}</time>
-            </p>
-            <PostActions post={item.climb} like={like} />
-          </>
+    <div className="flex h-full flex-col">
+      <div data-card className="relative min-h-0 flex-1 overflow-hidden rounded-3xl bg-black">
+        {climb.video ? (
+          <VideoClip
+            video={climb.video}
+            music={climb.music}
+            active={nav.activeClip === clipOf(id)}
+            onActivate={() => nav.setActiveClip(clipOf(id))}
+            fill
+            musicAt={songAt(mine)}
+            like={post && like}
+          />
         ) : (
-          <div className="mt-1 flex gap-2">
+          <HoldGlow color={climb.color} />
+        )}
+        <ClipHeader authorId={authorId} music={climb.music} hasClip={climb.video !== undefined} audience={mine ? (climb.audience ?? 'friends') : undefined}>
+          {post && (
+            <IconButton
+              icon="more"
+              label={mine ? 'Options for your post' : `Options for ${name}'s post`}
+              onClick={(e) => openMenu(post, e.currentTarget, nav.close)}
+              className="pointer-events-auto text-white"
+            />
+          )}
+        </ClipHeader>
+        <ClipFooter climb={climb} />
+      </div>
+
+      <div className="flex shrink-0 flex-col gap-1 px-4 pt-1.5 pb-[calc(var(--safe-bottom)+16px)]">
+        {post && <PostActions post={post} like={like} />}
+        <PostWords authorId={authorId} caption={climb.caption} taggedIds={climb.taggedIds} at={post && item.at} short />
+        {item.kind === 'draft' && (
+          <div className="mt-2 flex gap-2">
             <Button kind="primary" className="flex-1" onClick={() => draftActions.resume(item.climb)}>
               Finish and post
             </Button>
@@ -161,6 +161,6 @@ function ClimbPage({ item }: { item: MyClimb }) {
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }

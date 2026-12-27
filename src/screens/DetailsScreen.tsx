@@ -222,7 +222,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
         {/* the clip */}
-        <div className="relative mx-auto aspect-4/5 w-[56%] min-w-50 overflow-hidden rounded-3xl border border-white/10 bg-black">
+        <div className="relative mx-auto aspect-4/5 w-[60%] min-w-52 overflow-hidden rounded-3xl border border-white/10 bg-black">
           {!shown ? (
             <button type="button" onClick={() => picker.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 bg-card text-[15px] font-semibold text-muted press">
               <Icon name="gallery" size={28} />
@@ -231,7 +231,7 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
           ) : (
             <>
               {playing && src ? (
-                <ClipPlayer src={src} trim={trim} music={music} whole />
+                <ClipPlayer src={src} trim={trim} music={music} />
               ) : (
                 <>
                   <ClipThumb video={shown} src={src} whole />
@@ -247,12 +247,12 @@ export function DetailsScreen({ draft }: { draft: Draft }) {
                   )}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent p-3.5 pt-12">
                     <p className="truncate text-[10px] font-semibold tracking-[0.15em] uppercase">{styles[0] ?? gymName(gymId)}</p>
-                    <p className="font-display text-[28px] leading-tight">{gradeLabel(grade)}</p>
+                    <p className="font-display text-[20px] leading-tight">{gradeLabel(grade)}</p>
                     <p className="font-mono text-[10px] text-chalk/75">
                       {result.attempts} {tries}
                     </p>
                   </div>
-                  {src && length && <Pill icon="gallery" label="Cover" onClick={() => openPanel('cover')} className="right-1 bottom-1" />}
+                  {src && length && <Pill icon="gallery" label="Cover" onClick={() => openPanel('cover')} className="bottom-1 left-1/2 -translate-x-1/2" />}
                 </>
               )}
               {src && length && <Pill icon="edit" label="Edit" name="Edit clip" onClick={() => openPanel('trim')} className="top-1 left-1" />}

@@ -6,7 +6,7 @@ import type { Post } from '../types';
 
 const MAX_STYLES = 2;
 
-/** What was climbed and how it went, written over the bottom of a clip: gym, big grade, outcome and tries. */
+/** What was climbed and how it went, written over the bottom of a clip: gym, grade, outcome and tries. */
 export function ClimbSummary({ climb }: { climb: Pick<Post, 'gymId' | 'grade' | 'color' | 'styles' | 'attempts' | 'sent'> }) {
   const gymName = useGymName();
   const styles = climb.styles ?? [];
@@ -16,9 +16,9 @@ export function ClimbSummary({ climb }: { climb: Pick<Post, 'gymId' | 'grade' | 
   return (
     <div className="flex min-w-0 flex-col gap-1 text-white">
       {climb.gymId && <p className="truncate text-[11px] font-semibold tracking-[0.2em] text-white/85 uppercase">{gymName(climb.gymId)}</p>}
-      <div className="flex items-center gap-3">
-        <span className="font-display text-[48px] leading-none tracking-tight">{gradeLabel(climb.grade)}</span>
-        {climb.color && <span role="img" aria-label={`${climb.color} holds`} className="size-3.5 shrink-0 rounded-full" style={{ background: HOLD_COLORS[climb.color] }} />}
+      <div className="flex items-center gap-2">
+        <span className="font-display text-[26px] leading-none">{gradeLabel(climb.grade)}</span>
+        {climb.color && <span role="img" aria-label={`${climb.color} holds`} className="size-3 shrink-0 rounded-full" style={{ background: HOLD_COLORS[climb.color] }} />}
         <span className="flex flex-wrap gap-1.5">
           {styles.slice(0, MAX_STYLES).map((s) => (
             <span key={s} className={pill}>

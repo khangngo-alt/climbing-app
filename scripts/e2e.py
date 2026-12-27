@@ -131,6 +131,7 @@ class App:
                                            **{"viewport": {"width": 390, "height": 844}, "permissions": ["camera", "microphone", "clipboard-read", "clipboard-write"], **context})
         self.searches = []
         self.apple_down = False
+        self.unreadable_previews = False
         self.gym_requests = []
         self.busy_gym_servers = 0
         (server or FakeSupabase()).attach(self.context)
@@ -186,13 +187,50 @@ class App:
             return route.fulfill(path=str(ROOT / "public" / "demo/cave.jpg"), headers=cors)
         # like Apple, answer requests for part of the file: without that a browser can't skip ahead in it
         song = preview()
+        if "range" not in route.request.headers:  # downloaded whole, to draw its waveform
+            return route.fulfill(body=b"not sound" if self.unreadable_previews else song, content_type="audio/wav", headers=cors)
         first, _, last = route.request.headers.get("range", "bytes=0-").removeprefix("bytes=").partition("-")
         first, last = int(first), int(last or len(song) - 1)
         route.fulfill(status=206, body=song[first:last + 1], content_type="audio/wav",
                       headers={**cors, "Accept-Ranges": "bytes", "Content-Range": f"bytes {first}-{last}/{len(song)}"})
 
     def button(self, name, exact=True):
-        return self.page.get_by_role("button", name=name, exact=exact)
+        # or a row in a ··· menu
+        return self.page.get_by_role("button", name=name, exact=exact).or_(self.page.get_by_role("menuitem", name=name, exact=exact))
+
+    def song_part(self, text):
+        """The chosen part of the song, such as "0:07 to 0:22"."""
+        expect(self.page.get_by_role("slider", name="Song part")).to_have_attribute("aria-valuetext", text)
+
+    def buttons_clear_of_clip(self, button="Like"):
+        """On a climb's own page, what's below the clip must not reach over it or off the screen."""
+        self.page.wait_for_timeout(300)
+        card = self.page.locator("[data-climb]:not([inert]) [data-card]").bounding_box()
+        below = self.button(button).last.bounding_box()
+        screen = self.page.viewport_size
+        assert card["height"] > 150 and card["y"] + card["height"] <= below["y"], (card, below)
+        assert below["y"] + below["height"] <= screen["height"], (below, screen)
+
+    def clip_fills_card(self, sideways=False):
+        """No black bars on a climb's own page: upright clips fill it, sideways ones have a blur behind them."""
+        found = self.page.evaluate("""() => {
+          const card = document.querySelector('[data-climb]:not([inert]) [data-card]');
+          const video = window.__players.find(m => m.tagName === 'VIDEO' && !m.paused && card.contains(m));
+          const blur = video.closest('button').parentElement.querySelector('[data-blur]');
+          const [a, b] = [card, video].map(e => e.getBoundingClientRect());
+          return { fit: getComputedStyle(video).objectFit, sameSize: Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1,
+                   blurred: !!blur && blur.getContext('2d').getImageData(16, 9, 1, 1).data[3] === 255 };
+        }""")
+        assert found == {"fit": "contain" if sideways else "cover", "sameSize": True, "blurred": sideways}, found
+
+    def drag(self, target, by):
+        """Drag something sideways by its middle."""
+        box = target.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.page.mouse.move(x, y)
+        self.page.mouse.down()
+        self.page.mouse.move(x + by, y, steps=8)
+        self.page.mouse.up()
 
     def tap(self, *names):
         for name in names:
@@ -465,7 +503,7 @@ def feed(app, **_):
     assert app.playing() == BOTH, "closing comments carries on"
     step("header buttons, like, share, badges, comments, word filter")
 
-    app.tap("Options for Dev P.'s post", "Report post")
+    app.tap("Options for Dev P.'s post", "Report")
     app.see("Post hidden")
     app.tap("OK")
     expect(page.get_by_text("Cave project")).to_have_count(0)
@@ -579,6 +617,8 @@ def sessions(app, **_):
     app.tap("Open V5 Green, Send")
     assert app.playing() == BOTH, "a climb opened from the grid plays with its music"
     app.shot("climb-view")
+    app.clip_fills_card(sideways=True)
+    app.buttons_clear_of_clip()
     app.button("Pause").dblclick()
     app.see("Liked by you")
     app.tap("Comments, 0")
@@ -709,7 +749,7 @@ def music(app, launch, **_):
     expect(page.get_by_role("button", name=re.compile("One Night Jugs$"))).to_be_visible()  # artists take turns
     app.shot("song-recommended")
     app.tab("Saved")
-    app.see("Tap the heart on a song")
+    app.see("Tap the bookmark on a song")
     app.tab("Trending")
     app.see("Chart Topper")
     expect(page.get_by_text("Jingle Crimps")).to_have_count(0)
@@ -737,35 +777,67 @@ def music(app, launch, **_):
     app.button("Summit Song The Crimps").click()
     app.see("30-second preview")
     assert app.playing() == ["AUDIO"], "the preview plays while you choose"
-    app.see("0:00 to 0:15")
-    start = page.get_by_role("slider", name="Song start")
-    box = start.bounding_box()  # half of the 30 seconds
-    x, y = box["x"] + 60, box["y"] + box["height"] / 2
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + box["width"] * 7 / 15, y, steps=8)
-    page.mouse.up()
-    app.see("0:07 to 0:22")
-    start.press("ArrowRight")
-    app.see("0:08 to 0:23")
+    app.song_part("0:00 to 0:15")
+    app.see("The Crimps")
+    page.locator("[data-wave=real]").wait_for()
+    part, start, end = (page.get_by_role("slider", name=f"Song {name}") for name in ("part", "start", "end"))
+    page.wait_for_timeout(300)  # let the sheet finish sliding in
+    second = part.bounding_box()["width"] / 15
+    app.drag(part, 7 * second)
+    app.song_part("0:07 to 0:22")
+    part.press("ArrowRight")
+    app.song_part("0:08 to 0:23")
     page.wait_for_timeout(500)
     assert 8 <= app.song_time() < 10, f"dragging moves what you hear: {app.song_time()}"
     app.shot("song-scrubber")
-    page.get_by_role("slider", name="Song length").fill("30")
-    app.see("Shorten the length to slide it")
-    page.get_by_role("slider", name="Song length").fill("15")
-    start.press("PageUp")
-    start.press("ArrowLeft")
-    start.press("ArrowLeft")
-    app.see("0:08 to 0:23")
+    app.drag(start, 4 * second)
+    app.song_part("0:12 to 0:23")
+    app.drag(end, -20 * second)
+    app.song_part("0:12 to 0:17")  # no shorter than 5 seconds
+    app.drag(end, 20 * second)
+    app.song_part("0:12 to 0:30")
+    end.press("ArrowLeft")
+    app.song_part("0:12 to 0:29")
+    app.tap("Length: 17 seconds")
+    app.song_part("0:00 to 0:30")
+    app.tap("Length: 30 seconds", "Length: 10 seconds")
+    app.song_part("0:00 to 0:15")
+    page.wait_for_timeout(400)  # the music moves to the new part
+    line = page.get_by_role("slider", name="Playback position")
+    line.fill("9")
+    assert 9 <= app.song_time() < 11, f"the line jumps within the part: {app.song_time()}"
+    page.wait_for_timeout(500)
+    assert float(line.input_value()) > 9, "and follows the music"
+    app.tap("Save Summit Song")
+    expect(app.button("Save Summit Song")).to_have_attribute("aria-pressed", "true")
+    assert [x["songId"] for x in app.saved()["savedSongs"]] == ["103", "101"] or [x["songId"] for x in app.saved()["savedSongs"]] == ["101", "103"]
+    expect(app.button("Remove song")).to_have_count(0)  # there's none on the climb yet
+    part.press("PageUp")
+    part.press("ArrowLeft")
+    part.press("ArrowLeft")
+    app.song_part("0:08 to 0:23")
     app.tap("Pause preview")
     assert app.playing() == []
     app.tap("Use this song")
     assert app.playing() == [], "nothing plays until you ask"
     app.tap("Play clip")
     assert app.playing() == BOTH
-    app.button("Summit Song The Crimps").click()  # reopens where you left it
-    app.see("0:08 to 0:23")
+    song_row = app.button("Summit Song The Crimps")
+    song_row.click()  # reopens where you left it
+    app.song_part("0:08 to 0:23")
+    part.press("PageDown")
+    page.mouse.click(195, 30)  # above the sheet: nothing changes
+    expect(part).to_have_count(0)
+    song_row.click()
+    app.song_part("0:08 to 0:23")
+    app.tap("Remove song")
+    expect(song_row).to_have_count(0)
+    app.tap("Add music")
+    search.fill("summit")
+    song_row.click()
+    part.press("PageUp")
+    part.press("ArrowLeft")
+    part.press("ArrowLeft")
     app.tap("Use this song")
     page.get_by_label("Caption").fill("With a song")
     app.shot("details-song")
@@ -800,18 +872,21 @@ def music(app, launch, **_):
       state.posts[0].music = { ...old, startTimeSec: 45, durationSec: 30 };
       localStorage.setItem('topout-state-v1', JSON.stringify(state));
     }""")
+    app.unreadable_previews = True
     page.reload()
     app.see("With a song")
     app.playing()
     assert app.song_time() < 5, "it keeps playing from the beginning"
     app.tab("Me tab")
     app.button(re.compile("^Open V")).first.click()
-    app.tap("Options for your post", "Edit post")
+    app.tap("Options for your post", "Edit")
     app.button("Summit Song The Crimps").click()
-    app.see("0:00 to 0:30")
-    page.get_by_role("slider", name="Song length").fill("10")
-    page.get_by_role("slider", name="Song start").press("PageUp")
-    app.see("0:10 to 0:20")
+    app.song_part("0:00 to 0:30")
+    page.wait_for_timeout(300)
+    expect(page.locator("[data-wave=even]")).to_be_visible()  # the sound couldn't be read, but choosing still works
+    app.tap("Length: 30 seconds")
+    page.get_by_role("slider", name="Song part").press("PageUp")
+    app.song_part("0:10 to 0:20")
     app.tap("Use this song", "Save changes")
     app.see("Your climb")
     assert app.playing() == BOTH and 10 <= app.song_time() < 14, app.song_time()
@@ -847,8 +922,8 @@ def music(app, launch, **_):
         phone.page.get_by_label("Search music").fill("native")
         phone.button("Native Song Phone").click()
         for _ in range(6 if subscribed else 1):
-            phone.page.get_by_role("slider", name="Song start").press("PageUp")
-        phone.see("1:00 to 1:15" if subscribed else "0:10 to 0:25")
+            phone.page.get_by_role("slider", name="Song part").press("PageUp")
+        phone.song_part("1:00 to 1:15" if subscribed else "0:10 to 0:25")
         phone.tap("Use this song", "Post Send")
         phone.see(" – 2 tries")
         assert phone.playing() == (["VIDEO"] if subscribed else BOTH), "previews are only for non-subscribers"
@@ -983,7 +1058,7 @@ def drafts(app, **_):
     app.tap("Next", "V6", "Flash", "Crimpy", "Add music")
     page.get_by_label("Search music").fill("summit")
     app.button("Summit Song The Crimps").click()
-    page.get_by_role("slider", name="Song start").press("PageUp")
+    page.get_by_role("slider", name="Song part").press("PageUp")
     app.tap("Use this song")
     page.get_by_label("Caption").fill("Later")
     app.tap("Save Draft")
@@ -1004,7 +1079,7 @@ def drafts(app, **_):
     assert app.playing() == BOTH, "the saved clip and song should come back"
     assert app.videos()[0]["width"] > 0
     app.button("Summit Song The Crimps").click()
-    app.see("0:10 to 0:25")
+    app.song_part("0:10 to 0:25")
     app.tap("Use this song", "Close")  # nothing changed, so nothing to ask
     expect(page.get_by_role("dialog")).to_have_count(0)
     step("save a draft, reload, resume")
@@ -1014,6 +1089,7 @@ def drafts(app, **_):
     expect(draft).to_contain_text("Draft")
     app.shot("grid-draft")
     draft.click()
+    app.buttons_clear_of_clip("Finish and post")
     app.tap("Finish and post", "Close")  # nothing changed, so back to the draft
     app.tap("Delete draft")
     app.tap("Cancel", "Close")
@@ -1082,7 +1158,7 @@ def edit(app, **_):
         app.tab("Me")
         app.button(re.compile("^Open V6")).click()
         app.see("Only you")
-        app.tap("Options for your post", "Edit post")
+        app.tap("Options for your post", "Edit")
         app.see("Edit climb")
 
     reopen()
@@ -1149,6 +1225,13 @@ def profile(app, **_):
     swipe(500)
     showing("V5, Flash")
     app.shot("climb-swiped")
+    app.clip_fills_card()
+    app.buttons_clear_of_clip()
+    page.set_viewport_size({"width": 320, "height": 568})
+    app.buttons_clear_of_clip()
+    app.shot("climb-small")
+    page.set_viewport_size({"width": 390, "height": 844})
+    showing("V5, Flash")
     app.tap("Comments, 0")
     app.see("No comments yet")
     page.get_by_label("Comment", exact=True).fill("Which one?")
@@ -1170,6 +1253,17 @@ def profile(app, **_):
 
     app.tap("Open V4, Flash")  # opens on the one you tapped, not the first
     showing("V4, Flash")
+    more = app.button("Options for your post")
+    more.click()
+    expect(page.get_by_role("menuitem")).to_have_text(["Edit", "Pin to profile", "Delete"])
+    app.shot("post-menu")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(more).to_be_focused()
+    showing("V4, Flash")  # only the menu closed
+    more.click()
+    page.mouse.click(60, 500)
+    expect(page.get_by_role("menu")).to_have_count(0)
     app.tap("Options for your post", "Pin to profile")
     app.see("Pinned to the top of your profile")
     showing("V4, Flash")  # stays put
@@ -1320,7 +1414,7 @@ def settings(app, **_):
 
     def delete():
         app.tab("Me")
-        app.tap("Open V3, Send", "Options for your post", "Delete post")
+        app.tap("Open V3, Send", "Options for your post", "Delete")
         app.see("No climbs yet")
 
     delete()
@@ -1426,7 +1520,7 @@ def cloud(launch, server, **_):
     page.get_by_label("Search music").fill("summit")
     ana.tap("Save Summit Song")
     ana.button("Summit Song The Crimps").click()
-    page.get_by_role("slider", name="Song start").press("PageUp")
+    page.get_by_role("slider", name="Song part").press("PageUp")
     ana.tap("Use this song", "Post Send")
     ana.see("First real send")
     until(ana, lambda: db["climbs"] and db["climbs"][0]["video_url"], "clip uploaded")
@@ -1515,7 +1609,7 @@ def cloud(launch, server, **_):
     bo.tap("Settings", "Blocked Accounts", "Unblock Ana Lima", "Back", "Back")
     until(bo, lambda: db["blocks"] == [], "unblock saved")
     bo.page.reload()
-    bo.tap("Options for Ana Lima's post", "Report post", "OK")
+    bo.tap("Options for Ana Lima's post", "Report", "OK")
     until(bo, lambda: len(db["reports"]) == 1, "report saved")
     bo.page.reload()
     bo.see("Nothing here yet")
@@ -1596,7 +1690,7 @@ def account(launch, server, **_):
     step("edit profile on the server, taken username, picture")
 
     app.tab("Me")
-    app.tap("Open V3, Send", "Options for your post", "Delete post")
+    app.tap("Open V3, Send", "Options for your post", "Delete")
     until(app, lambda: db["climbs"][0]["deleted_at"], "post in the trash")
     page.reload()
     app.tab("Me tab")
@@ -1604,7 +1698,7 @@ def account(launch, server, **_):
     until(app, lambda: db["climbs"][0]["deleted_at"] is None, "post restored")
     app.tap("Back", "Back")
     app.tab("Me")
-    app.tap("Open V3, Send", "Options for your post", "Delete post", "Settings", "Recently Deleted", "Delete V3 forever", "Delete forever")
+    app.tap("Open V3, Send", "Options for your post", "Delete", "Settings", "Recently Deleted", "Delete V3 forever", "Delete forever")
     until(app, lambda: db["climbs"] == [], "post gone for good")
     app.tap("Back", "Back")
     step("delete, restore and delete for good on the server")
