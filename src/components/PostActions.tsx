@@ -6,7 +6,7 @@ import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 import type { Post } from '../types';
 import { Icon } from './Icon';
-import { useToast } from './Toast';
+import { useDialog } from './Dialog';
 
 export type Like = { liked: boolean; tapped: boolean; toggle: () => void };
 
@@ -30,7 +30,11 @@ export function PostActions({ post, like: { liked, tapped, toggle } }: { post: P
   const { state } = useStore();
   const { nameOf: climberName } = useClimbers();
   const nav = useNav();
-  const toast = useToast();
+  const dialog = useDialog();
+  const share = () =>
+    post.audience === 'me'
+      ? dialog({ title: 'Only you can see this climb', message: 'To send it to someone, edit the post and share it first.', choices: [{ label: 'OK' }] })
+      : nav.open({ kind: 'sendClimb', postId: post.id });
   const likes = likedBy(post, state);
   const comments = post.comments.filter((c) => !state.blockedIds.includes(c.authorId)).length;
   return (
@@ -61,7 +65,7 @@ export function PostActions({ post, like: { liked, tapped, toggle } }: { post: P
         <button
           type="button"
           aria-label="Share"
-          onClick={() => toast('Share to iMessage / Instagram — Coming Soon')}
+          onClick={share}
           className="ml-auto flex size-11 items-center justify-center press"
         >
           <Icon name="send" size={23} />

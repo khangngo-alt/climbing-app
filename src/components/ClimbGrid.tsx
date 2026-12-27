@@ -40,10 +40,11 @@ function Tile({ item: { id, kind, climb } }: { item: MyClimb }) {
   const { open } = useNav();
   const src = useVideoSource(climb.video);
   const outcome = outcomeOf(climb);
+  const pinned = 'pinnedAt' in climb && climb.pinnedAt !== undefined;
   return (
     <button
       type="button"
-      aria-label={`Open ${kind === 'draft' ? 'draft ' : ''}${climbName(climb)}, ${outcome}`}
+      aria-label={`Open ${kind === 'draft' ? 'draft ' : ''}${climbName(climb)}, ${outcome}${pinned ? ', pinned' : ''}`}
       onClick={() => open({ kind: 'climb', id })}
       className="relative block aspect-3/4 w-full overflow-hidden bg-card press"
     >
@@ -53,6 +54,11 @@ function Tile({ item: { id, kind, climb } }: { item: MyClimb }) {
         <span className="px-1 text-white/60">•</span>
         <span className={OUTCOME_LOOK[outcome].text}>{outcome}</span>
       </span>
+      {pinned && (
+        <span className="absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-full bg-chalk text-canvas">
+          <Icon name="pushpin" size={14} filled />
+        </span>
+      )}
       {kind === 'draft' ? (
         <span className="absolute top-1.5 left-1.5 rounded-full bg-chalk px-2 py-0.5 text-[11px] font-bold text-canvas">Draft</span>
       ) : (

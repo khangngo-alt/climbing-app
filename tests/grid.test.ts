@@ -22,3 +22,8 @@ test('the grid keeps "Only me" posts, and is empty when there is nothing', () =>
   assert.equal(myClimbs({ posts: [{ ...post('p', 'me', 1), audience: 'me' }], drafts: [] }, 'me').length, 1);
   assert.deepEqual(myClimbs({ posts: [post('theirs', 'maya', 1)], drafts: [] }, 'me'), []);
 });
+
+test('pinned climbs come first, the newest pin on top', () => {
+  const posts = [{ ...post('a', 'me', 10), pinnedAt: 100 }, post('b', 'me', 40), { ...post('c', 'me', 5), pinnedAt: 200 }];
+  assert.deepEqual(myClimbs({ posts, drafts: [draft('d', 50)] }, 'me').map((c) => c.id), ['c', 'a', 'd', 'b']);
+});

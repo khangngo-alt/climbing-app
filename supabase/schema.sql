@@ -44,12 +44,14 @@ create table if not exists public.climbs (
   song_start_sec numeric check (song_start_sec >= 0),
   song_duration_sec numeric check (song_duration_sec > 0), -- how much of the song is used
   song_length_sec numeric check (song_length_sec > 0),     -- how long the whole song is
+  song_preview_start_sec numeric check (song_preview_start_sec >= 0), -- where to start in Apple's preview
   trim_start_sec numeric check (trim_start_sec >= 0),
   trim_end_sec numeric,
   cover_sec numeric check (cover_sec >= 0),
   tagged_ids uuid[] not null default '{}' check (cardinality(tagged_ids) <= 50),
   audience text not null default 'everyone' check (audience in ('everyone', 'me')),
   problem_id text check (char_length(problem_id) <= 60), -- the log entry made along with this post
+  pinned_at timestamptz,                                 -- set while it's pinned to the owner's profile
   logged boolean not null default false,                 -- a draft whose attempts are already in the log
   is_draft boolean not null default false,
   deleted_at timestamptz,                                -- set while in Settings > Recently Deleted
@@ -58,9 +60,14 @@ create table if not exists public.climbs (
   check (music_kind <> 'song' or (song_id is not null and song_title is not null and song_preview_url is not null)),
   check ((trim_start_sec is null) = (trim_end_sec is null) and (trim_end_sec is null or trim_end_sec > trim_start_sec))
 );
+-- for databases made before these existed
+alter table public.climbs add column if not exists song_preview_start_sec numeric check (song_preview_start_sec >= 0);
+alter table public.climbs add column if not exists pinned_at timestamptz;
 create index if not exists climbs_feed on public.climbs (created_at desc) where not is_draft and deleted_at is null and audience = 'everyone';
 create index if not exists climbs_by_user on public.climbs (user_id, created_at desc);
 create index if not exists climbs_by_video on public.climbs (video_url);
+create index if not exists climbs_by_gym on public.climbs (lower(gym_name), created_at desc);
+create index if not exists profiles_by_gym on public.profiles (lower(home_gym));
 create index if not exists climbs_by_thumbnail on public.climbs (thumbnail_url);
 
 create table if not exists public.follows (
@@ -140,6 +147,41 @@ create table if not exists public.blocks (
 );
 create index if not exists blocks_by_blocked on public.blocks (blocked_id);
 
+-- Messages between two people. Nobody may change or delete one: see can_message() below for why.
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  recipient_id uuid not null references public.profiles (id) on delete cascade,
+  text text not null default '' check (char_length(text) <= 1000),
+  has_climb boolean not null default false,                          -- stays true when the climb is deleted
+  climb_id uuid references public.climbs (id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (sender_id <> recipient_id),
+  check (text <> '' or has_climb),
+  check (climb_id is null or has_climb)
+);
+create index if not exists messages_by_sender on public.messages (sender_id, recipient_id, created_at desc);
+create index if not exists messages_by_recipient on public.messages (recipient_id, created_at desc);
+create index if not exists messages_by_climb on public.messages (climb_id);
+
+-- "other_id may write to me", said by pressing Accept. Adding someone or answering them says the same.
+create table if not exists public.chat_accepts (
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  other_id uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, other_id)
+);
+create index if not exists chat_accepts_by_other on public.chat_accepts (other_id);
+
+-- How far you've read each conversation, and up to when you deleted it. Only you can see this.
+create table if not exists public.chat_reads (
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  other_id uuid not null references public.profiles (id) on delete cascade,
+  read_at timestamptz,
+  cleared_at timestamptz,
+  primary key (user_id, other_id)
+);
+
 -- Read these in the dashboard (Table Editor > reports). There's no moderation screen in the app.
 create table if not exists public.reports (
   id uuid primary key default gen_random_uuid(),
@@ -149,6 +191,7 @@ create table if not exists public.reports (
   comment_id uuid references public.comments (id) on delete set null,
   created_at timestamptz not null default now()
 );
+alter table public.reports add column if not exists message_id uuid references public.messages (id) on delete set null;
 create index if not exists reports_by_reporter on public.reports (reporter_id);
 
 -- ------------------------------------------------------------------ functions
@@ -167,6 +210,44 @@ $$;
 create or replace function public.is_group_member(gid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.group_members where group_id = gid and user_id = (select auth.uid()));
+$$;
+
+/*
+  May I send this message? Always, if they added me, accepted me or have written to me. Otherwise
+  only as the first one. The message itself doesn't count, so sending it again after a lost answer works.
+  The lock makes several sent at the same moment wait for each other.
+*/
+create or replace function public.can_message(message_id uuid, recipient uuid) returns boolean
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null or public.blocked_between(recipient) then
+    return false;
+  end if;
+  if exists (select 1 from public.follows f where f.follower_id = recipient and f.following_id = me)
+    or exists (select 1 from public.chat_accepts a where a.user_id = recipient and a.other_id = me)
+    or exists (select 1 from public.messages m where m.sender_id = recipient and m.recipient_id = me)
+  then
+    return true;
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(me::text || recipient::text, 0));
+  return not exists (select 1 from public.messages m where m.sender_id = me and m.recipient_id = recipient and m.id <> message_id);
+end;
+$$;
+
+/*
+  Shared climbs from your home gym: filmed there, or by people who climb there. Not "security definer",
+  so the row rules for climbs still apply.
+*/
+create or replace function public.gym_feed() returns setof public.climbs
+language sql stable set search_path = '' as $$
+  with home as (select lower(home_gym) as gym from public.profiles where id = (select auth.uid()))
+  select c.* from public.climbs c, home
+  where not c.is_draft and c.deleted_at is null and c.audience = 'everyone'
+    and (lower(c.gym_name) = home.gym or c.user_id in (select p.id from public.profiles p where lower(p.home_gym) = home.gym))
+  order by c.created_at desc
+  limit 50;
 $$;
 
 /* Asked while signing up, before there's an account. */
@@ -227,21 +308,25 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
 
 revoke execute on function public.blocked_between(uuid), public.is_group_member(uuid), public.username_available(text),
-  public.my_profile(), public.join_group(text), public.delete_my_account(), public.handle_new_user() from public, anon, authenticated;
+  public.my_profile(), public.join_group(text), public.delete_my_account(), public.handle_new_user(),
+  public.can_message(uuid, uuid), public.gym_feed() from public, anon, authenticated;
 grant execute on function public.username_available(text) to anon, authenticated;
 grant execute on function public.blocked_between(uuid), public.is_group_member(uuid), public.my_profile(),
-  public.join_group(text), public.delete_my_account() to authenticated;
+  public.join_group(text), public.delete_my_account(), public.can_message(uuid, uuid), public.gym_feed() to authenticated;
 
 -- ------------------------------------------------------------------ who may touch which table
 
 revoke all on public.profiles, public.climbs, public.follows, public.groups, public.group_members, public.likes, public.comments,
-  public.saved_songs, public.sessions, public.blocks, public.reports from anon, authenticated;
+  public.saved_songs, public.sessions, public.blocks, public.reports, public.messages, public.chat_accepts, public.chat_reads from anon, authenticated;
 grant all on public.profiles, public.climbs, public.follows, public.groups, public.group_members, public.likes, public.comments,
-  public.saved_songs, public.sessions, public.blocks, public.reports to service_role;
+  public.saved_songs, public.sessions, public.blocks, public.reports, public.messages, public.chat_accepts, public.chat_reads to service_role;
 
 grant select, insert, update, delete on public.climbs, public.sessions, public.saved_songs to authenticated;
 grant select, insert, delete on public.follows, public.groups, public.group_members, public.likes, public.comments, public.blocks to authenticated;
-grant select, insert on public.reports to authenticated;
+grant select, insert on public.reports, public.chat_accepts to authenticated;
+grant select, insert, update on public.chat_reads to authenticated;
+-- created_at is left out, so nobody can backdate a message
+grant select, insert (id, sender_id, recipient_id, text, has_climb, climb_id) on public.messages to authenticated;
 
 -- Row rules can't hide single columns, so email and phone are simply left out of what people may read.
 grant select (id, username, full_name, bio, avatar_url, home_gym, created_at) on public.profiles to authenticated;
@@ -261,6 +346,9 @@ alter table public.saved_songs enable row level security;
 alter table public.sessions enable row level security;
 alter table public.blocks enable row level security;
 alter table public.reports enable row level security;
+alter table public.messages enable row level security;
+alter table public.chat_accepts enable row level security;
+alter table public.chat_reads enable row level security;
 
 drop policy if exists "climbers can see profiles" on public.profiles;
 create policy "climbers can see profiles" on public.profiles for select to authenticated using (true);
@@ -355,6 +443,30 @@ drop policy if exists "your blocks" on public.blocks;
 create policy "your blocks" on public.blocks for all to authenticated
   using (blocker_id = (select auth.uid())) with check (blocker_id = (select auth.uid()));
 
+-- blocking hides a conversation from both people
+drop policy if exists "see your messages" on public.messages;
+create policy "see your messages" on public.messages for select to authenticated using (
+  (sender_id = (select auth.uid()) and not public.blocked_between(recipient_id))
+  or (recipient_id = (select auth.uid()) and not public.blocked_between(sender_id))
+);
+drop policy if exists "send messages" on public.messages;
+create policy "send messages" on public.messages for insert to authenticated with check (
+  sender_id = (select auth.uid())
+  and has_climb = (climb_id is not null)
+  -- only climbs that are shared: a message never opens up a private one
+  and (climb_id is null or exists (
+    select 1 from public.climbs c where c.id = climb_id and not c.is_draft and c.deleted_at is null and c.audience = 'everyone'
+  ))
+  and public.can_message(id, recipient_id)
+);
+drop policy if exists "see who accepted whom" on public.chat_accepts;
+create policy "see who accepted whom" on public.chat_accepts for select to authenticated using ((select auth.uid()) in (user_id, other_id));
+drop policy if exists "accept people" on public.chat_accepts;
+create policy "accept people" on public.chat_accepts for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists "your place in conversations" on public.chat_reads;
+create policy "your place in conversations" on public.chat_reads for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
 drop policy if exists "see your reports" on public.reports;
 create policy "see your reports" on public.reports for select to authenticated using (reporter_id = (select auth.uid()));
 drop policy if exists "report things" on public.reports;
@@ -395,7 +507,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['climbs', 'likes', 'comments'] loop
+  foreach t in array array['climbs', 'likes', 'comments', 'messages', 'chat_accepts'] loop
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

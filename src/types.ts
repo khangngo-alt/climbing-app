@@ -31,8 +31,9 @@ export type Song = {
 export type Music =
   | { kind: 'none' }
   | { kind: 'loop'; id: LoopId }
-  // facts about the song only, never the audio. startTimeSec counts from the start of the full song
-  | ({ kind: 'song'; startTimeSec: number; durationSec: number } & Omit<Song, 'lengthSec'>)
+  // Facts about the song only, never the audio. startTimeSec counts from the start of the full song;
+  // previewStartSec, from the start of Apple's excerpt, and set only if the part was picked from that.
+  | ({ kind: 'song'; startTimeSec: number; durationSec: number; previewStartSec?: number } & Omit<Song, 'lengthSec'>)
   | { kind: 'tag'; title: string }; // just the song's name; we don't have the right to play it
 
 export type ClimbStyle = 'Slab' | 'Overhang' | 'Cave' | 'Dyno' | 'Crimpy' | 'Slopers';
@@ -77,6 +78,7 @@ export type Post = {
   taggedIds?: string[]; // climbers who were there
   audience?: Audience; // friends, unless it says otherwise
   problemId?: string; // the log entry made along with this post
+  pinnedAt?: number; // kept at the top of your profile
   caption: string;
   music: Music;
   video?: VideoRef;
@@ -134,6 +136,12 @@ export type SavedDraft = {
   logged: boolean; // its attempts are already in the log
 };
 
+/** One message between you and `withId`. A sent climb that's gone keeps `hasClimb` but has no `climbId`. */
+export type Message = { id: string; withId: string; mine: boolean; text: string; hasClimb?: true; climbId?: string; at: number };
+
+/** How far you've read a conversation, and up to when you deleted it. */
+export type Chat = { withId: string; readAt?: number; clearedAt?: number };
+
 export type AppState = {
   version: 1;
   profile: Profile | null;
@@ -151,5 +159,11 @@ export type AppState = {
   trash: DeletedPost[];
   people: Climber[]; // real climbers this account has come across; empty in the demo
   publicGroups: Group[]; // likewise
+  notInFeed: string[]; // posts loaded for the Gyms page or a message, which are too old for For You
+  messages: Message[]; // in no particular order
+  chats: Chat[];
+  acceptedIds: string[]; // people whose messages you accepted
+  openTo: string[]; // people who added or accepted you, so you can write to them freely
+  reportedMessageIds: string[];
   signedOut: boolean; // demo only: everything stays on the phone; you just see the welcome screen
 };

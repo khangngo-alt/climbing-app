@@ -1,11 +1,12 @@
 // Finding people: your friends list, and climbers at your gym.
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '../../components/Button';
-import { ClimberRow, FriendButton } from '../../components/ClimberRow';
+import { ClimberRow, FriendButton, MessageButton } from '../../components/ClimberRow';
 import { Sheet } from '../../components/Sheet';
 import { useClimbers } from '../../hooks/useClimbers';
 import { useGymName } from '../../hooks/useGymName';
+import { usePeopleSearch } from '../../hooks/usePeopleSearch';
 import { useShare } from '../../hooks/useShare';
 import { gradeLabel, plural, weekShared } from '../../lib/logic';
 import { useNav } from '../../lib/nav';
@@ -14,40 +15,10 @@ import { GroupRow } from './GroupSheets';
 
 export function FriendsSheet() {
   const gymName = useGymName();
-  const { state, dispatch, cloud } = useStore();
-  const { climbers } = useClimbers();
+  const { state, cloud } = useStore();
   const nav = useNav();
   const share = useShare();
-  const [text, setText] = useState('');
-  // as it was when this opened, so people don't jump around as you add them
-  const [friendsFirst] = useState(state.friendIds);
-  const everyone = [...climbers.filter((c) => friendsFirst.includes(c.id)), ...climbers.filter((c) => !friendsFirst.includes(c.id))];
-  const [searched, setSearched] = useState<{ term: string; failed: boolean } | null>(null);
-  const term = text.trim();
-
-  // with an account, look beyond the people this device already knows
-  const search = useEffectEvent(async (forTerm: string, wanted: () => boolean) => {
-    if (!cloud) return;
-    const found = await cloud.findPeople(forTerm).catch(() => null);
-    if (!wanted()) return;
-    if (found) dispatch({ type: 'meet', ...found });
-    setSearched({ term: forTerm, failed: found === null });
-  });
-  useEffect(() => {
-    if (!term) return;
-    let current = true;
-    const timer = setTimeout(() => void search(term, () => current), 350);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [term]);
-  const searching = cloud !== null && term !== '' && searched?.term !== term;
-
-  const wanted = text.trim().toLowerCase().replace(/^@/, '');
-  const shown = everyone.filter(
-    (c) => !state.blockedIds.includes(c.id) && (c.name.toLowerCase().includes(wanted) || c.username.includes(wanted)),
-  );
+  const { input, note, shown } = usePeopleSearch();
 
   return (
     <Sheet
@@ -59,29 +30,11 @@ export function FriendsSheet() {
         </Button>
       }
     >
-      <input
-        type="search"
-        className="min-h-11 shrink-0 rounded-xl bg-raised px-3 text-base"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Name or @username"
-        aria-label="Search climbers"
-        autoCapitalize="none"
-        autoCorrect="off"
-      />
-      {shown.length === 0 && (
-        <p role="status" className="text-[15px] text-muted">
-          {searching
-            ? 'Searching…'
-            : searched?.failed && term
-              ? 'Couldn’t search. Check your connection, then try again.'
-              : term
-                ? `No climbers match “${term}”.`
-                : 'Search for climbers by name, or invite yours.'}
-        </p>
-      )}
+      {input}
+      {note}
       {shown.map((c) => (
         <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={c.gymId ? `@${c.username} · ${gymName(c.gymId)}` : `@${c.username}`}>
+          <MessageButton climber={c} />
           <FriendButton climber={c} />
         </ClimberRow>
       ))}
@@ -110,7 +63,8 @@ export function PeopleSheet() {
         .filter((c) => !state.blockedIds.includes(c.id))
         .map((c) => (
           <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={cloud ? weekShared(c) : `${plural(c.weekSessions, 'session')} this week · hardest ${gradeLabel(c.hardest)}`}>
-            <FriendButton climber={c} />
+            <MessageButton climber={c} />
+          <FriendButton climber={c} />
           </ClimberRow>
         ))}
       {locals.length === 0 && <p className="text-[15px] text-muted">{gymId ? 'Nobody else here yet. Invite the people you climb with.' : 'Pick your home gym on the Gyms page to see who else climbs there.'}</p>}

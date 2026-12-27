@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 PUBLIC = Path(__file__).resolve().parent.parent / "public"
-TABLES = ("profiles", "climbs", "follows", "groups", "group_members", "likes", "comments", "saved_songs", "sessions", "blocks", "reports")
+TABLES = ("profiles", "climbs", "follows", "groups", "group_members", "likes", "comments", "saved_songs", "sessions", "blocks", "reports", "messages", "chat_accepts", "chat_reads")
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*"}
 
 
@@ -72,19 +72,27 @@ class FakeSupabase:
             if event == "phx_join":
                 wanted = [{**c, "id": n + 1} for n, c in enumerate(payload["config"]["postgres_changes"])]
                 response = {"postgres_changes": wanted}
-                joined[topic] = lambda table: reply("postgres_changes", {
-                    "ids": [c["id"] for c in wanted if c["table"] == table],
-                    "data": {"type": "INSERT", "schema": "public", "table": table, "commit_timestamp": now(), "columns": [], "record": {}, "errors": None}})
+                me = self._who(payload.get("access_token", ""))
+
+                def tell(table, row):
+                    if row and not self._visible(table, row, me):
+                        return
+                    reply("postgres_changes", {
+                        "ids": [c["id"] for c in wanted if c["table"] == table],
+                        "data": {"type": "INSERT", "schema": "public", "table": table, "commit_timestamp": now(), "record": row or {},
+                                 "columns": [{"name": k, "type": "text"} for k in row or {}], "errors": None}})
+
+                joined[topic] = tell
             reply("phx_reply", {"status": "ok", "response": response}, ref)
 
         ws.on_message(answer)
         self.sockets.append(joined)
 
-    def announce(self, table):
-        """Tell every open app that something changed."""
+    def announce(self, table, row=None):
+        """Tell every open app that something changed, if it may see it."""
         for joined in self.sockets:
             for tell in joined.values():
-                tell(table)
+                tell(table, row)
 
     # -------------------------------------------------------------- requests
 
@@ -112,7 +120,9 @@ class FakeSupabase:
         route.fulfill(status=200, json=result, headers=CORS)
 
     def _me(self, request):
-        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        return self._who(request.headers.get("authorization", "").removeprefix("Bearer "))
+
+    def _who(self, token):
         try:
             middle = token.split(".")[1]
             return json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4))).get("sub")
@@ -165,7 +175,8 @@ class FakeSupabase:
         if not self.set_up:
             raise Refuse(404, "PGRST202" if path.startswith("rpc/") else "PGRST205", "not in the schema cache")
         if path.startswith("rpc/"):
-            return self._rpc(path[4:], body, me)
+            result = self._rpc(path[4:], body, me)
+            return self._select("climbs", result, dict(query), me) if path == "rpc/gym_feed" else result
         assert me, f"{method} {path} without logging in"
         rows = self.tables[path]
         if method == "POST":
@@ -190,7 +201,10 @@ class FakeSupabase:
             return self._insert_profile(row)
         same = [r for r in self.tables[table] if conflict and all(r[k] == row[k] for k in conflict.split(","))]
         if not same:
-            self.tables[table].insert(0, {"id": str(uuid.uuid4()), "created_at": now(), **row})
+            row = {"id": str(uuid.uuid4()), "created_at": now(), **row}
+            self.tables[table].insert(0, row)
+            if table in ("messages", "chat_accepts"):
+                self.announce(table, row)
         elif not ignore:
             same[0].update(row)
 
@@ -198,6 +212,13 @@ class FakeSupabase:
         if table == "climbs":
             hidden = any({b["blocker_id"], b["blocked_id"]} == {me, row["user_id"]} for b in self.tables["blocks"])
             return row["user_id"] == me or (not row["is_draft"] and not row["deleted_at"] and row["audience"] == "everyone" and not hidden)
+        if table == "messages":
+            pair = {row["sender_id"], row["recipient_id"]}
+            return me in pair and not any({b["blocker_id"], b["blocked_id"]} == pair for b in self.tables["blocks"])
+        if table == "chat_accepts":
+            return me in (row["user_id"], row["other_id"])
+        if table == "chat_reads":
+            return row["user_id"] == me
         if table == "groups":
             return row["is_public"] or any(m["group_id"] == row["id"] and m["user_id"] == me for m in self.tables["group_members"])
         return True
@@ -205,6 +226,8 @@ class FakeSupabase:
     def _match(self, row, key, value):
         if key in ("select", "order", "limit", "offset", "on_conflict", "columns"):
             return True
+        if key == "or" and value.startswith("(sender_id."):
+            return True  # _visible has already seen to that
         if key == "or":
             wanted = re.search(r'"%(.*?)%"', value).group(1).lower()
             return wanted in row["username"].lower() or wanted in row["full_name"].lower()
@@ -246,10 +269,16 @@ class FakeSupabase:
             if group:
                 self._insert("group_members", {"group_id": group["id"], "user_id": me}, "group_id,user_id", True)
             return group and group["id"]
+        if name == "gym_feed":
+            homes = {p["id"]: (p["home_gym"] or "").lower() for p in self.tables["profiles"]}
+            home = homes[me]
+            found = [c for c in self.tables["climbs"] if self._visible("climbs", c, me) and not c["is_draft"] and not c["deleted_at"]
+                     and c["audience"] == "everyone" and home and home in ((c["gym_name"] or "").lower(), homes[c["user_id"]])]
+            return sorted(found, key=lambda c: c["created_at"], reverse=True)[:50]
         if name == "delete_my_account":
             self.users = {e: u for e, u in self.users.items() if u["id"] != me}
             for table in TABLES:
-                owner = {"profiles": "id", "follows": "follower_id", "groups": "created_by", "blocks": "blocker_id", "reports": "reporter_id"}.get(table, "user_id")
+                owner = {"profiles": "id", "follows": "follower_id", "groups": "created_by", "blocks": "blocker_id", "reports": "reporter_id", "messages": "sender_id"}.get(table, "user_id")
                 self.tables[table] = [r for r in self.tables[table] if r[owner] != me]
             return None
         raise Refuse(404, "unexpected", name)

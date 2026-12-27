@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 
+import { useNav } from '../lib/nav';
 import { useStore } from '../lib/store';
 import type { Climber } from '../types';
 import { Avatar } from './Avatar';
-import { Button } from './Button';
+import { Button, IconButton } from './Button';
 
 /** One person in a list, with room for a button on the right. */
 export function ClimberRow({ name, detail, photo, children }: { name: string; detail: string; photo?: string; children?: ReactNode }) {
@@ -17,6 +18,11 @@ export function ClimberRow({ name, detail, photo, children }: { name: string; de
       {children}
     </div>
   );
+}
+
+export function MessageButton({ climber }: { climber: Climber }) {
+  const nav = useNav();
+  return <IconButton icon="comment" label={`Message ${climber.name}`} className="-mr-1.5 text-muted" onClick={() => nav.open({ kind: 'chat', withId: climber.id })} />;
 }
 
 export function FriendButton({ climber }: { climber: Climber }) {

@@ -16,7 +16,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'saved', label: 'Saved' },
 ];
 
-export type PickedSong = { song: Song; startTimeSec: number; durationSec: number };
+export type PickedSong = { song: Song; startTimeSec: number; durationSec: number; previewStartSec?: number };
 
 /** Full-screen: find a song, then choose which part of it to use. */
 export function SongPicker({
@@ -50,7 +50,7 @@ export function SongPicker({
   }, [term]);
 
   const answer = result?.term === term ? result : null;
-  const pickSong = (song: Song) => setChosen({ song, startTimeSec: 0, durationSec: 30 });
+  const pickSong = (song: Song) => setChosen({ song, startTimeSec: 0, durationSec: 15 });
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Add music" className="absolute inset-0 z-30 flex flex-col bg-canvas pt-safe">
@@ -64,8 +64,9 @@ export function SongPicker({
           <SongScrubber
             picked={chosen}
             onDone={(next) => {
-              const { lengthSec: _, ...facts } = next.song;
-              onPick({ kind: 'song', ...facts, startTimeSec: next.startTimeSec, durationSec: next.durationSec }, next);
+              const { song, ...part } = next;
+              const { lengthSec: _, ...facts } = song;
+              onPick({ kind: 'song', ...facts, ...part }, next);
             }}
           />
         </>

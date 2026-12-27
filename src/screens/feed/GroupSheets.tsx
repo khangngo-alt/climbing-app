@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
-import { ClimberRow, FriendButton } from '../../components/ClimberRow';
+import { ClimberRow, FriendButton, MessageButton } from '../../components/ClimberRow';
 import { useDialog } from '../../components/Dialog';
 import { Sheet } from '../../components/Sheet';
 import { useClimbers } from '../../hooks/useClimbers';
@@ -223,6 +223,7 @@ export function GroupSheet({ groupId }: { groupId: string }) {
       <ClimberRow name={`${state.profile!.name} (you)`} detail={`@${state.profile!.username}`} />
       {members.map((c) => (
         <ClimberRow key={c.id} name={c.name} photo={c.photo} detail={`@${c.username}`}>
+          <MessageButton climber={c} />
           <FriendButton climber={c} />
         </ClimberRow>
       ))}

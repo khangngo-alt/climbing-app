@@ -21,7 +21,7 @@ import { useClipLength } from '../hooks/useClipLength';
 import { useGymName } from '../hooks/useGymName';
 import { useVideoSource } from '../hooks/useVideoSource';
 import { latestClip } from '../lib/cloudClips';
-import { clampTrim, gradeLabel, isObjectionable, makeId, MAX_CLIP_SEC, ME, outcomeOf, plural, setOutcome, type Outcome } from '../lib/logic';
+import { clampTrim, gradeLabel, isObjectionable, makeId, MAX_CLIP_SEC, ME, outcomeOf, plural, PREVIEW_SEC, setOutcome, type Outcome } from '../lib/logic';
 import { useNav, type Draft, type DraftClip } from '../lib/nav';
 import { useStore } from '../lib/store';
 import { saveVideo } from '../lib/videoStore';
@@ -32,9 +32,10 @@ const OUTCOME_WORDS: Record<Outcome, string> = { Flash: 'Flashed', Send: 'Sent',
 const MAX_ATTEMPTS = 99;
 
 function reopenSong({ music, songLengthSec }: Draft): PickedSong | null {
-  if (music?.kind !== 'song' || !songLengthSec) return null;
-  const { kind: _, startTimeSec, durationSec, ...song } = music;
-  return { song: { ...song, lengthSec: songLengthSec }, startTimeSec, durationSec };
+  if (music?.kind !== 'song') return null;
+  const { kind: _, startTimeSec, durationSec, previewStartSec, ...song } = music;
+  // posts don't keep the song's length, but its preview is enough to choose from
+  return { song: { ...song, lengthSec: songLengthSec ?? PREVIEW_SEC }, startTimeSec, durationSec, ...(previewStartSec !== undefined && { previewStartSec }) };
 }
 
 export function DetailsScreen({ draft }: { draft: Draft }) {

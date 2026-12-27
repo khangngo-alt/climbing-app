@@ -6,7 +6,7 @@ import { DraftsSheet } from './components/DraftsSheet';
 import { PhoneFrame } from './components/PhoneFrame';
 import { TabBar } from './components/TabBar';
 import { ToastProvider } from './components/Toast';
-import { NavProvider, useNav, type SheetName } from './lib/nav';
+import { NavProvider, useNav, type Overlay, type SheetName } from './lib/nav';
 import { AccountProvider, useAccount } from './lib/account';
 import { StoreProvider, useStore } from './lib/store';
 import { AuthScreen } from './screens/AuthScreen';
@@ -19,6 +19,9 @@ import { FriendsSheet, PeopleSheet } from './screens/feed/FriendSheets';
 import { CreateGroupSheet, FindGroupsSheet, GroupSheet, JoinGroupSheet } from './screens/feed/GroupSheets';
 import { FeedScreen } from './screens/FeedScreen';
 import { HubScreen } from './screens/HubScreen';
+import { ChatScreen } from './screens/messages/ChatScreen';
+import { MessagesScreen, NewChatSheet } from './screens/messages/MessagesScreen';
+import { SendClimbSheet } from './screens/messages/SendClimbSheet';
 import { Onboarding } from './screens/Onboarding';
 import { RecorderScreen } from './screens/RecorderScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -32,16 +35,49 @@ const SHEETS: Record<SheetName, ReactNode> = {
   joinGroup: <JoinGroupSheet />,
   findGroups: <FindGroupsSheet />,
   drafts: <DraftsSheet />,
+  newChat: <NewChatSheet />,
 };
 
+/** Overlays that leave what's behind them in view. */
+const isSheet = ({ kind }: Overlay) => ['sheet', 'group', 'comments', 'sendClimb'].includes(kind);
+
+function overlayFor(overlay: Overlay, onTop: boolean): ReactNode {
+  switch (overlay.kind) {
+    case 'record':
+      return <RecorderScreen problemId={overlay.problemId} />;
+    case 'capture':
+      return <RecorderScreen />;
+    case 'details':
+      return <DetailsScreen draft={overlay.draft} />;
+    case 'settings':
+      return <SettingsScreen />;
+    case 'editProfile':
+      return <EditProfileScreen />;
+    case 'sheet':
+      return SHEETS[overlay.name];
+    case 'group':
+      return <GroupSheet groupId={overlay.groupId} />;
+    case 'comments':
+      return <CommentsSheet postId={overlay.postId} />;
+    case 'watch':
+      return <WatchScreen video={overlay.video} title={overlay.title} />;
+    case 'climb':
+      return <ClimbView id={overlay.id} single={overlay.single} onTop={onTop} />;
+    case 'messages':
+      return <MessagesScreen />;
+    case 'chat':
+      return <ChatScreen withId={overlay.withId} />;
+    case 'sendClimb':
+      return <SendClimbSheet postId={overlay.postId} />;
+  }
+}
+
 function Main() {
-  const { tab, overlay, under } = useNav();
-  const climb = overlay?.kind === 'climb' ? overlay : under;
-  const isSheet = overlay?.kind === 'sheet' || overlay?.kind === 'group' || overlay?.kind === 'comments';
+  const { tab, stack } = useNav();
   return (
     <>
       {/* invisible (not removed) under a full-screen overlay, so each tab keeps its scroll position */}
-      <div className={`relative h-full ${overlay && (climb || !isSheet) ? 'invisible' : ''}`}>
+      <div className={`relative h-full ${stack.every(isSheet) ? '' : 'invisible'}`}>
         <main className="h-full">
           {tab === 'feed' && <FeedScreen />}
           {tab === 'climb' && <ClimbScreen />}
@@ -49,17 +85,16 @@ function Main() {
         </main>
         <TabBar />
       </div>
-      {/* stays put beneath its comments and the editor */}
-      {climb && <ClimbView key={climb.id} id={climb.id} onTop={climb === overlay} hidden={overlay?.kind === 'details'} />}
-      {overlay?.kind === 'record' && <RecorderScreen problemId={overlay.problemId} />}
-      {overlay?.kind === 'capture' && <RecorderScreen />}
-      {overlay?.kind === 'details' && <DetailsScreen draft={overlay.draft} />}
-      {overlay?.kind === 'settings' && <SettingsScreen />}
-      {overlay?.kind === 'editProfile' && <EditProfileScreen />}
-      {overlay?.kind === 'sheet' && SHEETS[overlay.name]}
-      {overlay?.kind === 'group' && <GroupSheet groupId={overlay.groupId} />}
-      {overlay?.kind === 'comments' && <CommentsSheet postId={overlay.postId} />}
-      {overlay?.kind === 'watch' && <WatchScreen video={overlay.video} title={overlay.title} />}
+      {/* everything underneath stays put, to come back to */}
+      {stack.map((overlay, i) => (
+        <div
+          key={`${i} ${overlay.kind} ${overlay.kind === 'chat' ? overlay.withId : ''}`}
+          inert={i < stack.length - 1}
+          className={`absolute inset-0 z-30 ${stack.slice(i + 1).every(isSheet) ? '' : 'invisible'}`}
+        >
+          {overlayFor(overlay, i === stack.length - 1)}
+        </div>
+      ))}
     </>
   );
 }

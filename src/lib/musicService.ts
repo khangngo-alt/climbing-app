@@ -1,8 +1,8 @@
 // The only file that knows where songs come from and what plays them.
 //
 // In a browser: Apple's iTunes Search API finds songs, and we stream its 30-second
-// preview. We don't know which part of the song Apple chose for the preview, so it
-// always plays from its own 0:00, whatever start time was picked.
+// preview. We don't know which part of the song Apple chose for the preview, so a part
+// picked from it is stored as previewStartSec, and everyone hears it from the preview.
 //
 // In the iPhone app: if a Capacitor plugin called "TopoutMusic" exists, it is used
 // instead. It hasn't been written yet. It needs these methods (Swift, MusicKit):
@@ -120,7 +120,13 @@ export async function canPlayFullSongs(): Promise<boolean> {
 
 // ------------------------------------------------------------------ playing
 
-export type MusicHandle = { pause: () => void; resume: () => void; stop: () => void };
+export type MusicHandle = {
+  pause: () => void;
+  resume: () => void;
+  stop: () => void;
+  /** Play another part of the same preview, without loading it again. */
+  move: (startSec: number, durationSec: number) => void;
+};
 
 // One audio element for the whole app, so two songs can never overlap. Reusing it
 // also matters on iPhone, where each new element would need its own tap to unlock.
@@ -174,6 +180,9 @@ export function playMusic(music: PlayableMusic, onBlocked: () => void): MusicHan
   let backend: 'preview' | 'native' | null = null;
 
   let player: HTMLAudioElement | null = null;
+  // the part of the preview that repeats
+  let startSec = (music.kind === 'song' && music.previewStartSec) || 0;
+  let endSec = music.kind === 'song' ? startSec + music.durationSec : Infinity;
 
   const playAudio = () => {
     // iPhones suspend the context during calls and in the background
@@ -205,13 +214,16 @@ export function playMusic(music: PlayableMusic, onBlocked: () => void): MusicHan
   const startPreview = (on: HTMLAudioElement) => {
     backend = 'preview';
     player = on;
-    const endSec = music.kind === 'song' ? music.durationSec : Infinity;
     on.src = music.kind === 'song' ? music.previewUrl : LOOPS[music.id].src;
+    on.onloadedmetadata = () => {
+      if (startSec > on.duration - 1) startSec = 0; // a preview shorter than expected
+      if (startSec > 0) on.currentTime = startSec;
+    };
     on.ontimeupdate = () => {
-      if (on.currentTime >= endSec) on.currentTime = 0;
+      if (on.currentTime >= endSec) on.currentTime = startSec;
     };
     on.onended = () => {
-      on.currentTime = 0;
+      on.currentTime = startSec;
       playAudio();
     };
     if (wanted) playAudio();
@@ -252,12 +264,18 @@ export function playMusic(music: PlayableMusic, onBlocked: () => void): MusicHan
       if (backend === 'native') native()?.stop().catch(() => {});
       else player?.pause();
     },
+    move: (start, duration) => {
+      startSec = start;
+      endSec = start + duration;
+      // before that, loading it does the seeking
+      if (!stopped && player && player.readyState > 0) player.currentTime = start;
+    },
   };
   current = handle;
 
   const plugin = native();
   // without a plugin this must run right away: browsers only trust play() during a tap
-  if (plugin && music.kind === 'song') void startNative(plugin, music);
+  if (plugin && music.kind === 'song' && music.previewStartSec === undefined) void startNative(plugin, music);
   else startPreview(sharedAudio());
   return handle;
 }

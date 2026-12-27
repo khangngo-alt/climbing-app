@@ -14,8 +14,8 @@ export function client() {
 
 type Failure = { code?: string; status: number };
 
-/** The tables or functions aren't there yet: supabase/schema.sql hasn't been run. */
-export const notSetUp = ({ code = '' }: { code?: string }) => ['PGRST202', 'PGRST205', '42P01', '42883'].includes(code);
+/** Tables, columns or functions are missing: supabase/schema.sql hasn't been run, or not since it last changed. */
+export const notSetUp = ({ code = '' }: { code?: string }) => ['PGRST202', 'PGRST204', 'PGRST205', '42P01', '42883'].includes(code);
 
 /** Worth trying again later: no connection, a busy server, or a login being renewed. */
 export const passing = ({ code = '', status }: Failure) =>

@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 import { opsFor, type CloudOp } from '../src/lib/cloudMap.ts';
 import { emptyState, makeId, reducer, referencedFiles, type Action } from '../src/lib/logic.ts';
-import type { AppState, Post } from '../src/types.ts';
+import type { AppState, Message, Post } from '../src/types.ts';
 
 const SCHEMA = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
 const [ANA, BO, CY] = ['a', 'b', 'c'].map((x) => `${x.repeat(8)}-0000-4000-8000-000000000000`);
@@ -50,7 +50,9 @@ before(async () => {
     create publication supabase_realtime;
   `);
   await db.exec(SCHEMA);
-  await db.exec(SCHEMA); // running it twice has to work
+  // a database from before these columns existed; running it twice has to work, and add them
+  await db.exec('alter table climbs drop column song_preview_start_sec, drop column pinned_at');
+  await db.exec(SCHEMA);
   for (const [id, name] of [[ANA, 'ana'], [BO, 'bo.b'], [CY, 'cy_c']]) {
     await db.query('insert into auth.users values ($1, $2, $3)', [id, `${name}@example.com`, { username: name, full_name: name, home_gym: 'Wall' }]);
   }
@@ -184,6 +186,108 @@ test('private groups need the code, public ones do not', async () => {
   assert.deepEqual((await as(BO, 'select id from groups')).map((g) => g.id), [open]);
 });
 
+const say = async (from: string, to: string, extra: Record<string, unknown> = {}): Promise<string> => {
+  const row = { id: crypto.randomUUID(), sender_id: from, recipient_id: to, text: 'hi', ...extra };
+  const keys = Object.keys(row);
+  await as(from, `insert into messages (${keys.join()}) values (${keys.map((_, i) => `$${i + 1}`).join()}) on conflict (id) do nothing`, Object.values(row));
+  return row.id as string;
+};
+const forget = async () => {
+  await db.exec('delete from messages; delete from chat_accepts; delete from follows; delete from blocks');
+};
+
+test('messages are private to two people, and can’t be faked, dated, changed or taken back', async () => {
+  await forget();
+  const id = await say(ANA, BO);
+  assert.equal(await count(ANA, 'select 1 from messages'), 1);
+  assert.equal(await count(BO, 'select 1 from messages'), 1);
+  assert.equal(await count(CY, 'select 1 from messages'), 0);
+  await denied(as(null, 'select 1 from messages'));
+  await denied(as(CY, 'insert into messages (sender_id, recipient_id, text) values ($1, $2, $3)', [ANA, BO, 'fake']));
+  await denied(as(ANA, `insert into messages (sender_id, recipient_id, text, created_at) values ($1, $2, 'x', '2001-01-01')`, [ANA, CY]));
+  await denied(as(ANA, `update messages set text = 'y' where id = $1`, [id]));
+  await denied(as(ANA, 'delete from messages where id = $1', [id]));
+});
+
+test('a stranger gets one message until you add, accept or answer them', async () => {
+  for (const open of [
+    () => as(BO, 'insert into follows (following_id) values ($1)', [ANA]),
+    () => as(BO, 'insert into chat_accepts (other_id) values ($1)', [ANA]),
+    () => say(BO, ANA),
+  ]) {
+    await forget();
+    const id = await say(ANA, BO);
+    await say(ANA, BO, { id }); // the same one again, after a lost answer
+    await denied(say(ANA, BO));
+    assert.equal(await count(BO, 'select 1 from messages'), 1);
+    await open();
+    await say(ANA, BO);
+  }
+  await forget();
+  await denied(as(ANA, `insert into messages (recipient_id, text) values ($1, 'a'), ($1, 'b')`, [BO])); // two at once
+  await denied(as(ANA, 'insert into chat_accepts (user_id, other_id) values ($1, $2)', [BO, ANA])); // accepting yourself
+  assert.equal(await count(BO, 'select 1 from messages'), 0);
+});
+
+test('blocking stops messages and hides the conversation from both', async () => {
+  await forget();
+  await say(ANA, BO);
+  await say(BO, ANA);
+  await as(BO, 'insert into blocks (blocked_id) values ($1)', [ANA]);
+  await denied(say(ANA, BO));
+  await denied(say(BO, ANA));
+  assert.equal(await count(ANA, 'select 1 from messages'), 0);
+  assert.equal(await count(BO, 'select 1 from messages'), 0);
+  await as(BO, 'delete from blocks');
+  assert.equal(await count(BO, 'select 1 from messages'), 2);
+});
+
+test('only shared climbs can be sent, and a message outlives its climb', async () => {
+  await forget();
+  await as(BO, 'insert into follows (following_id) values ($1)', [ANA]);
+  const [shared, secret, draft] = [await climb(ANA), await climb(ANA, { audience: 'me' }), await climb(ANA, { is_draft: true })];
+  await denied(say(ANA, BO, { climb_id: secret, has_climb: true }));
+  await denied(say(ANA, BO, { climb_id: draft, has_climb: true }));
+  await denied(say(ANA, BO, { has_climb: true }));
+  const id = await say(ANA, BO, { climb_id: shared, has_climb: true, text: '' });
+  // made private afterwards: the message is no way in
+  await as(ANA, `update climbs set audience = 'me' where id = $1`, [shared]);
+  assert.equal((await as(BO, 'select 1 from climbs where id = $1', [shared])).length, 0);
+  await as(ANA, 'delete from climbs where id = $1', [shared]);
+  const [left] = await as(BO, 'select climb_id, has_climb from messages where id = $1', [id]);
+  assert.deepEqual(left, { climb_id: null, has_climb: true });
+});
+
+test('how far you’ve read is nobody else’s business', async () => {
+  await as(ANA, 'insert into chat_reads (other_id, read_at) values ($1, now())', [BO]);
+  assert.equal(await count(ANA, 'select 1 from chat_reads'), 1);
+  assert.equal(await count(BO, 'select 1 from chat_reads'), 0);
+  await denied(as(BO, 'insert into chat_reads (user_id, other_id) values ($1, $2)', [CY, BO]));
+});
+
+test('the gym feed has climbs filmed at your gym or by its climbers, and nothing private', async () => {
+  await forget();
+  await as(CY, `update profiles set home_gym = 'Elsewhere' where id = $1`, [CY]);
+  await as(BO, `update profiles set home_gym = 'WALL' where id = $1`, [BO]);
+  const visitor = await climb(CY, { gym_name: 'wall' });
+  const local = await climb(BO, { gym_name: 'Far Away' });
+  const hidden = [
+    await climb(CY, { gym_name: 'Elsewhere' }),
+    await climb(CY, { gym_name: 'Wall', audience: 'me' }),
+    await climb(BO, { gym_name: 'Wall', is_draft: true }),
+    await climb(ANA, { gym_name: 'Wall', audience: 'me' }),
+  ];
+  const feed = async () => (await as<{ id: string }>(ANA, 'select id from gym_feed()')).map((x) => x.id);
+  let ids = await feed();
+  assert.ok(ids.includes(visitor) && ids.includes(local));
+  assert.ok(hidden.every((id) => !ids.includes(id)));
+  await as(BO, 'insert into blocks (blocked_id) values ($1)', [ANA]);
+  ids = await feed();
+  assert.ok(ids.includes(visitor) && !ids.includes(local));
+  await forget();
+  await db.query('delete from climbs where user_id = $1', [BO]);
+});
+
 /** Do what supabase-js would do with one of the app's writes. */
 async function perform(uid: string, op: CloudOp) {
   if (op.op === 'removeFiles') return;
@@ -205,7 +309,7 @@ test('the database accepts everything the app sends, even twice', async () => {
   const make = (extra: Partial<Post>): Post => ({ ...base, id: makeId(), authorId: 'me', createdAt: Date.now(), music: { kind: 'none' }, ...extra });
   const song = { songId: '9', title: 'T', artist: 'A', artworkUrl: 'https://is1-ssl.mzstatic.com/a.jpg', previewUrl: 'https://audio-ssl.itunes.apple.com/a.m4a', storeUrl: 'https://music.apple.com/x' };
   const [mine, theirs] = [
-    make({ video: { kind: 'cloud', path: `${BO}/v.mp4`, poster: `${BO}/v.jpg`, trim: { startSec: 1.5, endSec: 20 }, coverSec: 2 }, music: { kind: 'song', ...song, startTimeSec: 4, durationSec: 15 } }),
+    make({ video: { kind: 'cloud', path: `${BO}/v.mp4`, poster: `${BO}/v.jpg`, trim: { startSec: 1.5, endSec: 20 }, coverSec: 2 }, music: { kind: 'song', ...song, startTimeSec: 0, previewStartSec: 8.5, durationSec: 15 } }),
     await climb(ANA),
   ];
   const comment = { id: makeId(), authorId: ANA, text: 'rude', at: 1 };
@@ -214,8 +318,10 @@ test('the database accepts everything the app sends, even twice', async () => {
   const reply = { id: makeId(), authorId: 'me', text: 'nice', at: Date.now() };
   const demo = make({ video: { kind: 'demo', id: 'slab' }, music: { kind: 'loop', id: 'warm-up' } });
 
+  const received: Message = { id: await say(ANA, BO), withId: ANA, mine: false, text: 'hi', at: Date.now() - 1000 };
   let state: AppState = {
     ...emptyState,
+    messages: [received],
     profile: { name: 'Bo', username: 'bo.b', bio: '', gymId: 'g' },
     gyms: [{ id: 'g', name: 'Gym' }],
     posts: [make({ id: theirs, authorId: ANA, comments: [comment] })],
@@ -224,12 +330,17 @@ test('the database accepts everything the app sends, even twice', async () => {
     { type: 'setProfile', profile: { name: 'Bo B', username: 'bo.b', bio: 'hi', gymId: 'g', email: 'new@example.com', phone: '+1 555 010 0222' } },
     { type: 'postClimb', post: mine, problemId: makeId(), sessionId: makeId() },
     { type: 'postClimb', post: demo, problemId: makeId(), sessionId: makeId() },
+    { type: 'pinPost', postId: mine.id, at: Date.now() },
     { type: 'saveDraft', draft: { ...make({ music: { kind: 'tag', title: 'name' } }), savedAt: Date.now(), styles: [], logged: true } },
     { type: 'toggleBump', postId: theirs },
     { type: 'addComment', postId: theirs, comment: reply },
     { type: 'addFriend', climberId: ANA },
     { type: 'joinGroup', group },
     { type: 'toggleSavedSong', song: { ...song, lengthSec: 200 } },
+    { type: 'sendMessage', message: { id: makeId(), withId: ANA, mine: true, text: 'look', hasClimb: true, climbId: mine.id, at: Date.now() } },
+    { type: 'acceptChat', withId: ANA },
+    { type: 'deleteChat', withId: ANA },
+    { type: 'reportMessage', messageId: received.id },
     { type: 'deleteComment', postId: theirs, commentId: comment.id },
     { type: 'report', postId: theirs },
     { type: 'deletePost', postId: demo.id, at: Date.now() },
@@ -250,8 +361,13 @@ test('the database accepts everything the app sends, even twice', async () => {
     state = next;
   }
   assert.equal((await as(BO, 'select phone from my_profile()'))[0].phone, '+1 555 010 0222');
-  assert.equal(await count(BO, 'select 1 from reports'), 2);
+  assert.equal(await count(BO, 'select 1 from reports'), 3);
+  assert.equal(await count(ANA, 'select 1 from messages'), 2);
+  assert.equal(await count(BO, 'select 1 from chat_reads where cleared_at is not null'), 1);
   assert.equal(await count(BO, 'select 1 from climbs where user_id = auth.uid()'), 2);
+  const [saved] = await as(BO, 'select pinned_at, song_preview_start_sec from climbs where id = $1', [mine.id]);
+  assert.ok(saved.pinned_at);
+  assert.equal(Number(saved.song_preview_start_sec), 8.5);
   const [log] = await as<{ problems: unknown[] }>(BO, 'select problems from sessions');
   assert.equal(log.problems.length, 2);
 });

@@ -3,19 +3,23 @@
 // Changes show on screen first and wait in a queue saved on this device, so nothing is lost
 // offline. What the server has is only applied while that queue is empty; otherwise it would
 // undo changes that are still on their way.
-import type { AppState, Climber, Gym, Profile } from '../types';
+import type { AppState, Climber, Gym, Message, Profile } from '../types';
 import { avatarLink, removeEverything, removeFiles, removeOldAvatars, uploadAvatar } from './cloudClips';
 import {
   climberFrom,
   cloudData,
   gymBook,
+  messageFrom,
   peopleIn,
   profileColumns,
+  type AcceptRow,
   type CloudOp,
   type FeedRow,
   type Fetched,
   type GroupRow,
+  type MessageRow,
   type ProfileRow,
+  type ReadRow,
   type SessionRow,
   type SongRow,
   type WeekRow,
@@ -24,6 +28,7 @@ import { makeId, weekStart, type CloudData } from './logic';
 import { client, notSetUp, passing } from './supabase';
 
 const FEED_SIZE = 50;
+const MESSAGES = 1000; // the newest ones; older ones stay on the server
 const PAGE = 1000; // the most rows Supabase gives at once
 const RETRY_MS = 20_000;
 const PEOPLE = 'id, username, full_name, bio, avatar_url, home_gym'; // email and phone can't be asked for
@@ -64,17 +69,25 @@ async function fetchAccount(uid: string): Promise<Fetched> {
 
   const climb = '*, likes(user_id), comments(id, user_id, text, created_at)';
   const group = '*, group_members(user_id)';
-  const [mine, feed, sessions, songs, follows, blocks, reports, memberships, open] = await Promise.all([
+  const [mine, feed, sessions, songs, follows, blocks, reports, memberships, open, gym, messages, accepts, reads, followers] = await Promise.all([
     everyPage<FeedRow>((a, b) => db.from('climbs').select(climb).eq('user_id', uid).order('created_at', { ascending: false }).order('id').range(a, b)),
     db.from('climbs').select(climb).neq('user_id', uid).order('created_at', { ascending: false }).limit(FEED_SIZE).then((x) => rows<FeedRow[]>(x)),
     everyPage<SessionRow>((a, b) => db.from('sessions').select('*').eq('user_id', uid).order('started_at', { ascending: false }).order('id').range(a, b)),
     db.from('saved_songs').select('*').eq('user_id', uid).order('created_at', { ascending: false }).then((x) => rows<SongRow[]>(x)),
     db.from('follows').select('following_id').eq('follower_id', uid).then((x) => rows<{ following_id: string }[]>(x)),
     db.from('blocks').select('blocked_id').eq('blocker_id', uid).then((x) => rows<{ blocked_id: string }[]>(x)),
-    db.from('reports').select('climb_id, comment_id').eq('reporter_id', uid).then((x) => rows<Fetched['reports']>(x)),
+    db.from('reports').select('climb_id, comment_id, message_id').eq('reporter_id', uid).then((x) => rows<Fetched['reports']>(x)),
     db.from('group_members').select('group_id').eq('user_id', uid).then((x) => rows<{ group_id: string }[]>(x)),
     db.from('groups').select(group).eq('is_public', true).order('created_at', { ascending: false }).limit(FEED_SIZE).then((x) => rows<GroupRow[]>(x)),
+    db.rpc('gym_feed').select(climb).then((x) => rows<FeedRow[]>(x)),
+    db.from('messages').select('*').or(`sender_id.eq.${uid},recipient_id.eq.${uid}`).order('created_at', { ascending: false }).limit(MESSAGES).then((x) => rows<MessageRow[]>(x)),
+    db.from('chat_accepts').select('user_id, other_id').then((x) => rows<AcceptRow[]>(x)),
+    db.from('chat_reads').select('other_id, read_at, cleared_at').then((x) => rows<ReadRow[]>(x)),
+    db.from('follows').select('follower_id').eq('following_id', uid).then((x) => rows<{ follower_id: string }[]>(x)),
   ]);
+  const loaded = new Set([...mine, ...feed, ...gym].map((c) => c.id));
+  const sent = [...new Set(messages.flatMap((m) => (m.climb_id && !loaded.has(m.climb_id) ? [m.climb_id] : [])))];
+  const sentClimbs = await Promise.all(chunks(sent, 100).map(async (ids) => rows<FeedRow[]>(await db.from('climbs').select(climb).in('id', ids))));
   const groups =
     memberships.length === 0
       ? []
@@ -83,6 +96,11 @@ async function fetchAccount(uid: string): Promise<Fetched> {
   const found = {
     profile,
     climbs: [...mine, ...feed],
+    extra: [...gym, ...sentClimbs.flat()],
+    messages,
+    accepts,
+    reads,
+    followers: followers.map((f) => f.follower_id),
     sessions,
     songs,
     following: follows.map((f) => f.following_id),
@@ -134,13 +152,14 @@ type Hooks = {
   getState: () => AppState;
   onData: (data: CloudData) => void;
   onStatus: (status: SyncStatus) => void;
+  onMessage: (message: Message) => void;
   /** the server said no to a change; its own version comes back right after */
   onRefused: () => void;
 };
 
 export type Sync = ReturnType<typeof createSync>;
 
-export function createSync(uid: string, { getState, onData, onStatus, onRefused }: Hooks) {
+export function createSync(uid: string, { getState, onData, onStatus, onMessage, onRefused }: Hooks) {
   const key = queueKey(uid);
   let memory: Waiting[] = [];
   let changed = 0; // goes up with every change of ours
@@ -246,7 +265,21 @@ export function createSync(uid: string, { getState, onData, onStatus, onRefused 
       for (const table of ['climbs', 'likes', 'comments']) {
         channel.on('postgres_changes', { event: '*', schema: 'public', table }, soon);
       }
-      channel.subscribe();
+      channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_accepts' }, soon);
+      channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, ({ new: row }) => {
+        const message = messageFrom(row as MessageRow, uid);
+        const { people, posts } = getState();
+        const complete = people.some((p) => p.id === message.withId) && (!message.climbId || posts.some((p) => p.id === message.climbId));
+        if (!complete) return void refresh(); // brings the person or the climb along with it
+        changed += 1; // an answer already on its way may not have it
+        onMessage(message);
+      });
+      let joined = false;
+      channel.subscribe((status) => {
+        if (status !== 'SUBSCRIBED') return;
+        if (joined) void refresh(); // back after a break: catch up on what was missed
+        joined = true;
+      });
       const back = () => {
         if (document.visibilityState === 'visible' && Date.now() - lastLoad > RETRY_MS) void refresh();
       };

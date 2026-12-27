@@ -23,7 +23,9 @@ Without the next step you get the demo: sample climbers, and everything stays in
 3. **Authentication > URL Configuration**: set the Site URL to where the app runs (`http://localhost:5173` for now). Confirmation emails link there.
 4. While testing, you can turn off **Authentication > Sign In / Providers > Email > Confirm email**. Supabase's own mail service only sends a few messages an hour. Before real users, turn it back on and connect a mail sender.
 
-Reports from climbers land in **Table Editor > reports**.
+Reports from climbers land in **Table Editor > reports**. A reported message is named by its `message_id`; look it up in the `messages` table.
+
+**After updating the app, run `supabase/schema.sql` again** if it changed. Until then accounts can't load or save.
 
 ## Commands
 
@@ -81,7 +83,7 @@ After changing code: `npm run ios`, then press Run.
 ## What isn't done
 
 - **Song licensing: settle this before any public release.** Apple's Search API terms say previews may only promote the song beside a store badge, and may not be synchronized with video. Playing them over climbing clips is for personal testing only. Posts also no longer show the "Listen on Apple Music" link and iTunes credit that those terms ask for beside a preview; only the song picker does. The three built-in loops are original and fine to use.
-- Full songs through Apple Music (MusicKit) need a small Swift plugin that isn't written. `src/lib/musicService.ts` lists the methods it needs; it also needs the MusicKit service enabled for the app's ID and `NSAppleMusicUsageDescription` in Info.plist. Until then everyone hears Apple's 30-second preview from its beginning, not from the start time they picked.
+- Full songs through Apple Music (MusicKit) need a small Swift plugin that isn't written. `src/lib/musicService.ts` lists the methods it needs; it also needs the MusicKit service enabled for the app's ID and `NSAppleMusicUsageDescription` in Info.plist. Until then people pick a part of Apple's 30-second preview, and that part is what plays.
 - Nearby gyms come from OpenStreetMap's free public servers, which are shared and sometimes busy. Use a paid or self-hosted map service before real users. Your approximate location (about 1 km) is sent to them when you ask for gyms.
 - Trimming hides the rest of a clip but doesn't shrink the file.
 - Never run on a real iPhone. Check camera, recording, song sound with the beat icon, location, playback, keyboard and screen-stays-on first.

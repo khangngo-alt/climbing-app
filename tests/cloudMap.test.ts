@@ -33,6 +33,8 @@ test('posts survive the trip to the database and back', () => {
     { kind: 'loop', id: 'slab-flow' },
     { kind: 'tag', title: 'Just a name' },
     { kind: 'song', songId: '1', title: 'T', artist: 'A', artworkUrl: 'a', previewUrl: 'p', storeUrl: 's', startTimeSec: 45, durationSec: 15 },
+    { kind: 'song', songId: '1', title: 'T', artist: 'A', artworkUrl: 'a', previewUrl: 'p', storeUrl: 's', startTimeSec: 0, previewStartSec: 0, durationSec: 5 },
+    { kind: 'song', songId: '1', title: 'T', artist: 'A', artworkUrl: 'a', previewUrl: 'p', storeUrl: 's', startTimeSec: 0, previewStartSec: 8.5, durationSec: 15 },
   ];
   const videos: (VideoRef | undefined)[] = [
     undefined,
@@ -42,7 +44,7 @@ test('posts survive the trip to the database and back', () => {
   ];
   for (const music of musics) {
     for (const video of videos) {
-      const before = post({ music, ...(video && { video }), audience: 'me', problemId: 'p1' });
+      const before = post({ music, ...(video && { video }), audience: 'me', problemId: 'p1', pinnedAt: 1_700_000_100_000 });
       const row = postRow(before, UID, state);
       assert.deepEqual(postFrom({ ...row, likes: [], comments: [] }, UID, gymBook(state.gyms)), before);
     }
@@ -141,7 +143,7 @@ test('groups: making, joining and leaving', () => {
 
 const fetched = (extra: Partial<Fetched> = {}): Fetched => ({
   profile: { id: UID, username: 'ana', full_name: 'Ana', bio: '', avatar_url: null, home_gym: 'The Wall', email: 'a@b.co', phone: null },
-  climbs: [], sessions: [], songs: [], following: [], blocked: [], reports: [], groups: [], publicGroups: [], people: [], week: [], ...extra,
+  climbs: [], extra: [], messages: [], accepts: [], reads: [], followers: [], sessions: [], songs: [], following: [], blocked: [], reports: [], groups: [], publicGroups: [], people: [], week: [], ...extra,
 });
 const load = (data: Fetched) => cloudData(data, UID, state.gyms, (path) => `https://x/${path}`);
 
@@ -229,4 +231,40 @@ test('your weekly count with an account is what you shared', () => {
   const now = new Date(2026, 0, 7).getTime(); // a Wednesday
   const posts = [post({ createdAt: now - 1000 }), post({ createdAt: now - 1000, audience: 'me' }), post({ createdAt: now - 7 * 864e5 }), post({ createdAt: now, authorId: BO })];
   assert.equal(weeklyShared(posts, now), 1);
+});
+
+test('messages, and posts that are only for the gym page or a message', () => {
+  const at = '2026-01-01T10:00:00.000Z';
+  const row = (id: string, createdAt: number) => ({ ...postRow(post({ id, createdAt }), BO, state), likes: [], comments: [] });
+  const data = fetched({
+    climbs: [row('new', 9)],
+    extra: [row('new', 9), row('old', 1), row('old', 1)],
+    messages: [
+      { id: 'm1', sender_id: BO, recipient_id: UID, text: '', has_climb: true, climb_id: null, created_at: at },
+      { id: 'm2', sender_id: UID, recipient_id: BO, text: 'hey', has_climb: true, climb_id: 'old', created_at: at },
+    ],
+    accepts: [{ user_id: UID, other_id: BO }, { user_id: 'cy', other_id: UID }],
+    followers: ['dee'],
+    reads: [{ other_id: BO, read_at: at, cleared_at: null }],
+  });
+  const got = load(data);
+  assert.deepEqual(got.posts.map((p) => p.id), ['new', 'old']);
+  assert.deepEqual(got.notInFeed, ['old']);
+  assert.deepEqual(got.messages, [
+    { id: 'm1', withId: BO, mine: false, text: '', hasClimb: true, at: Date.parse(at) },
+    { id: 'm2', withId: BO, mine: true, text: 'hey', hasClimb: true, climbId: 'old', at: Date.parse(at) },
+  ]);
+  assert.deepEqual([got.acceptedIds, got.openTo, got.chats], [[BO], ['dee', 'cy'], [{ withId: BO, readAt: Date.parse(at) }]]);
+  assert.ok(peopleIn(data, UID).includes(BO));
+});
+
+test('what messaging sends: only mine, each change once', () => {
+  const theirs = { id: makeId(), withId: BO, mine: false, text: 'yo', at: 5 };
+  const from = reducer(state, { type: 'receiveMessage', message: theirs });
+  assert.deepEqual(ops(state, { type: 'receiveMessage', message: theirs }), [], 'theirs are never sent back');
+  const mine = { id: makeId(), withId: BO, mine: true, text: 'hi', at: 9 };
+  const [sent] = ops(from, { type: 'sendMessage', message: mine });
+  assert.ok(sent.op === 'upsert' && sent.keep && !('created_at' in sent.row), 'the server sets the time');
+  assert.deepEqual(brief(ops(from, { type: 'readChat', withId: BO }, { type: 'acceptChat', withId: BO })), ['upsert chat_reads', 'upsert chat_accepts']);
+  assert.deepEqual(brief(ops(from, { type: 'reportMessage', messageId: theirs.id }, { type: 'block', climberId: BO })), ['upsert reports', 'upsert blocks']);
 });

@@ -14,6 +14,8 @@ import { deleteVideo } from './videoStore';
 export type Cloud = Pick<Sync, 'refresh' | 'saveProfile' | 'makeProfile' | 'findPeople' | 'joinGroup' | 'deleteAccount'> & {
   uid: string;
   status: SyncStatus;
+  /** you just changed your home gym, and its posts are on their way */
+  changingGym: boolean;
   /** try to send everything; how many changes and clips are still only on this device? */
   settle: () => Promise<number>;
   /** move what this phone's demo log holds of your own into the account */
@@ -60,6 +62,7 @@ export function StoreProvider({ uid = null, keep = true, children }: { uid?: str
           getState: () => latest.current,
           onData: (data) => show(reducer(latest.current, { type: 'sync', data })),
           onStatus: setStatus,
+          onMessage: (message) => show(reducer(latest.current, { type: 'receiveMessage', message })),
           onRefused: () => toast('Something couldn’t be saved, so it was put back'),
         })
       : null,
@@ -82,6 +85,17 @@ export function StoreProvider({ uid = null, keep = true, children }: { uid?: str
   }, [state, uid, keep]);
 
   useEffect(() => sync?.start(), [sync]);
+
+  const homeGym = state.profile?.gymId;
+  const lastGym = useRef(homeGym);
+  const [changingGym, setChangingGym] = useState(false);
+  useEffect(() => {
+    const before = lastGym.current;
+    lastGym.current = homeGym;
+    if (!sync || before === undefined || before === homeGym) return;
+    setChangingGym(true);
+    void sync.refresh().finally(() => setChangingGym(false));
+  }, [homeGym, sync]);
 
   // after the effects above, so clips of posts that expire here get cleaned up too
   const ready = !uid || status === 'ready';
@@ -131,6 +145,7 @@ export function StoreProvider({ uid = null, keep = true, children }: { uid?: str
         ...sync,
         uid,
         status,
+        changingGym,
         settle: async () => {
           await uploadClips();
           await sync.flush();

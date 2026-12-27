@@ -172,7 +172,7 @@ function Privacy() {
     dialog({
       title: 'Delete everything?',
       message: cloud
-        ? "Your account, log, clips, drafts, posts and comments are erased for good. This can't be undone."
+        ? "Your account, log, clips, drafts, posts, comments and messages are erased for good, for the people you wrote to as well. This can't be undone."
         : "Your profile, sessions, clips, drafts and posts are erased from this device. This can't be undone.",
       choices: [
         { label: 'Delete everything', kind: 'danger', onClick: () => (cloud ? void eraseAccount() : dispatch({ type: 'reset' })) },
@@ -186,13 +186,16 @@ function Privacy() {
           <Info title="What only you can see">
             <p className="text-[15px]">Your email, phone number, climbing log, drafts, saved songs, deleted posts and “Only me” posts. They’re stored in your account.</p>
           </Info>
+          <Info title="Who can read your messages">
+            <p className="text-[15px]">You and the person you’re writing to. They aren’t end-to-end encrypted, so the people who run Topout could read them too, for example to look into a report.</p>
+          </Info>
           <Info title="What stays on this device">
             <p className="text-[15px]">Clips you film in a session but don’t post. Only the attempts are saved to your account.</p>
           </Info>
         </>
       ) : (
         <Info title="What stays on this phone">
-          <p className="text-[15px]">Everything you add: your profile, email, phone number, log, clips, posts and comments. The demo doesn’t send them anywhere.</p>
+          <p className="text-[15px]">Everything you add: your profile, email, phone number, log, clips, posts, comments and messages. The demo doesn’t send them anywhere.</p>
         </Info>
       )}
       <Info title="What leaves it">
@@ -213,13 +216,18 @@ function Privacy() {
 
 function Blocked() {
   const { nameOf, find } = useClimbers();
-  const { state, dispatch } = useStore();
+  const { state, dispatch, cloud } = useStore();
+  // what they shared and wrote was hidden, so fetch it again
+  const unblock = (climberId: string) => {
+    dispatch({ type: 'unblock', climberId });
+    void cloud?.refresh();
+  };
   if (state.blockedIds.length === 0) return <Empty icon="block">You haven’t blocked anyone.</Empty>;
   return state.blockedIds.map((id) => (
     <div key={id} className="flex items-center gap-3">
       <Avatar name={nameOf(id)} photo={find(id)?.photo} />
       <span className="min-w-0 flex-1 truncate text-[15px]">{nameOf(id)}</span>
-      <Button aria-label={`Unblock ${nameOf(id)}`} onClick={() => dispatch({ type: 'unblock', climberId: id })}>
+      <Button aria-label={`Unblock ${nameOf(id)}`} onClick={() => unblock(id)}>
         Unblock
       </Button>
     </div>

@@ -3,10 +3,12 @@
 import type {
   AppState,
   Attempt,
+  Chat,
   Climber,
   Comment,
   Group,
   Gym,
+  Message,
   Post,
   Problem,
   Profile,
@@ -23,6 +25,8 @@ export const MAX_GRADE = 12; // V12 and up
 export const GRADES = Array.from({ length: MAX_GRADE - MIN_GRADE + 1 }, (_, i) => MIN_GRADE + i);
 export const MIN_CLIP_SEC = 15;
 export const MAX_CLIP_SEC = 30;
+export const MIN_SONG_SEC = 5;
+export const PREVIEW_SEC = 30; // how much of a song Apple lets us play
 
 export const emptyState: AppState = {
   version: 1,
@@ -40,6 +44,12 @@ export const emptyState: AppState = {
   trash: [],
   people: [],
   publicGroups: [],
+  notInFeed: [],
+  messages: [],
+  chats: [],
+  acceptedIds: [],
+  openTo: [],
+  reportedMessageIds: [],
   signedOut: false,
 };
 
@@ -314,10 +324,11 @@ export function clampTrim(trim: Trim, clipSec: number, moving: 'start' | 'end' =
 
 type Segment = { startTimeSec: number; durationSec: number };
 
-/** Keep a song segment inside the song and 15 to 30 seconds long. */
+/** Keep a song segment inside the song (or its preview) and 5 to 30 seconds long. */
 export function clampSegment(segment: Segment, songSec: number): Segment {
-  const durationSec = Math.min(clamp(Math.round(segment.durationSec), MIN_CLIP_SEC, MAX_CLIP_SEC), songSec);
-  return { durationSec, startTimeSec: clamp(Math.round(segment.startTimeSec), 0, Math.floor(songSec - durationSec)) };
+  const durationSec = Math.min(clamp(Math.round(segment.durationSec), MIN_SONG_SEC, MAX_CLIP_SEC), songSec);
+  // to a tenth, so that dragging looks smooth
+  return { durationSec, startTimeSec: clamp(Math.round(segment.startTimeSec * 10) / 10, 0, Math.floor(songSec - durationSec)) };
 }
 
 /** Turn Apple's search response into songs, skipping anything we couldn't play. */
@@ -484,6 +495,62 @@ export function visiblePosts(state: AppState, gymId: string | null): Post[] {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/** Shared climbs from your home gym: filmed there, or by people who climb there. */
+export function gymPosts(state: AppState, climbers: Climber[]): Post[] {
+  const home = state.profile?.gymId;
+  if (!home) return [];
+  const locals = new Set([ME, ...climbers.filter((c) => c.gymId === home).map((c) => c.id)]);
+  return visiblePosts(state, null).filter((p) => p.audience !== 'me' && (p.gymId === home || locals.has(p.authorId)));
+}
+
+// ------------------------------------------------------------------ messages
+
+export const MAX_MESSAGE = 1000;
+
+/** What you see of a conversation, oldest first. */
+export function messagesWith(state: AppState, withId: string): Message[] {
+  const cleared = state.chats.find((c) => c.withId === withId)?.clearedAt ?? 0;
+  return state.messages.filter((m) => m.withId === withId && m.at > cleared).sort((a, b) => a.at - b.at);
+}
+
+/** Someone you haven't added, accepted or written to. */
+export function isRequest(state: AppState, withId: string): boolean {
+  const known = state.friendIds.includes(withId) || state.acceptedIds.includes(withId);
+  return !known && state.messages.some((m) => m.withId === withId) && !state.messages.some((m) => m.withId === withId && m.mine);
+}
+
+export type ChatSummary = { withId: string; last: Message; unread: number; request: boolean };
+
+/** Your conversations, latest first. */
+export function chatList(state: AppState): ChatSummary[] {
+  return [...new Set(state.messages.map((m) => m.withId))]
+    .filter((id) => !state.blockedIds.includes(id))
+    .flatMap((withId) => {
+      const messages = messagesWith(state, withId);
+      const last = messages.at(-1);
+      if (!last) return [];
+      const read = state.chats.find((c) => c.withId === withId)?.readAt ?? 0;
+      return [{ withId, last, unread: messages.filter((m) => !m.mine && m.at > read).length, request: isRequest(state, withId) }];
+    })
+    .sort((a, b) => b.last.at - a.last.at);
+}
+
+/** Will more than one message get through? The database decides the same way: see can_message() in schema.sql. */
+export function isOpenTo(state: AppState, withId: string): boolean {
+  return state.openTo.includes(withId) || state.messages.some((m) => m.withId === withId && !m.mine);
+}
+
+export function mayWrite(state: AppState, withId: string): boolean {
+  return isOpenTo(state, withId) || !state.messages.some((m) => m.withId === withId);
+}
+
+function updateChat(state: AppState, withId: string, changes: Partial<Chat>): AppState {
+  const old = state.chats.find((c) => c.withId === withId) ?? { withId };
+  return { ...state, chats: [...state.chats.filter((c) => c !== old), { ...old, ...changes }] };
+}
+
+const latestAt = (messages: Message[]) => messages.reduce((top, m) => Math.max(top, m.at), 0);
+
 export const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -590,6 +657,7 @@ export type Action =
   | { type: 'restorePost'; postId: string }
   | { type: 'deleteForever'; postId: string }
   | { type: 'emptyOldTrash'; now: number }
+  | { type: 'pinPost'; postId: string; at: number | null } // null: unpin
   | { type: 'toggleBump'; postId: string }
   | { type: 'addComment'; postId: string; comment: Comment }
   | { type: 'deleteComment'; postId: string; commentId: string }
@@ -597,6 +665,14 @@ export type Action =
   | { type: 'report'; postId: string }
   | { type: 'block'; climberId: string }
   | { type: 'unblock'; climberId: string }
+  | { type: 'sendMessage'; message: Message }
+  /** one that arrived just now, or the server's copy of your own */
+  | { type: 'receiveMessage'; message: Message }
+  | { type: 'acceptChat'; withId: string }
+  | { type: 'readChat'; withId: string }
+  /** for you only */
+  | { type: 'deleteChat'; withId: string }
+  | { type: 'reportMessage'; messageId: string }
   | { type: 'signOut' }
   | { type: 'signIn' }
   | { type: 'reset' };
@@ -811,6 +887,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const trash = state.trash.filter((t) => trashDaysLeft(t.deletedAt, action.now) > 0);
       return trash.length === state.trash.length ? state : { ...state, trash };
     }
+    case 'pinPost':
+      return updatePost(state, action.postId, ({ pinnedAt: _, ...p }) => (action.at === null ? p : { ...p, pinnedAt: action.at }));
     case 'toggleBump':
       return updatePost(state, action.postId, (p) => ({ ...p, bumps: toggleMe(p.bumps) }));
     case 'toggleCommentLike':
@@ -839,6 +917,29 @@ export function reducer(state: AppState, action: Action): AppState {
           };
     case 'unblock':
       return { ...state, blockedIds: state.blockedIds.filter((id) => id !== action.climberId) };
+    case 'sendMessage': {
+      // after everything before it, even if this device's clock is behind
+      const at = Math.max(action.message.at, latestAt(state.messages.filter((m) => m.withId === action.message.withId)) + 1);
+      return { ...state, messages: [...state.messages, { ...action.message, at }] };
+    }
+    case 'receiveMessage':
+      return { ...state, messages: [...state.messages.filter((m) => m.id !== action.message.id), action.message] };
+    case 'acceptChat':
+      return state.acceptedIds.includes(action.withId) ? state : { ...state, acceptedIds: [...state.acceptedIds, action.withId] };
+    case 'readChat': {
+      // by the times of their messages, because this device's clock may be off
+      const readAt = latestAt(state.messages.filter((m) => m.withId === action.withId && !m.mine));
+      const before = state.chats.find((c) => c.withId === action.withId)?.readAt ?? 0;
+      return readAt > before ? updateChat(state, action.withId, { readAt }) : state;
+    }
+    case 'deleteChat': {
+      const clearedAt = latestAt(state.messages.filter((m) => m.withId === action.withId));
+      return clearedAt === 0 ? state : updateChat(state, action.withId, { clearedAt });
+    }
+    case 'reportMessage':
+      return state.reportedMessageIds.includes(action.messageId)
+        ? state
+        : { ...state, reportedMessageIds: [...state.reportedMessageIds, action.messageId] };
     case 'signOut':
       return { ...state, signedOut: true };
     case 'signIn':

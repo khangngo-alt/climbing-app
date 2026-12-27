@@ -5,12 +5,14 @@
 // happens here and nowhere else. So does 'friends' <-> 'everyone' for who sees a post.
 import type {
   AppState,
+  Chat,
   Climber,
   ClimbStyle,
   DemoClipId,
   Group,
   Gym,
   LoopId,
+  Message,
   Music,
   Post,
   Problem,
@@ -59,12 +61,14 @@ export type ClimbRow = {
   song_start_sec: number | null;
   song_duration_sec: number | null;
   song_length_sec: number | null;
+  song_preview_start_sec: number | null;
   trim_start_sec: number | null;
   trim_end_sec: number | null;
   cover_sec: number | null;
   tagged_ids: string[];
   audience: 'everyone' | 'me';
   problem_id: string | null;
+  pinned_at: string | null;
   logged: boolean;
   is_draft: boolean;
   deleted_at: string | null;
@@ -79,6 +83,9 @@ export type FeedRow = ClimbRow & {
 export type SessionRow = { id: string; user_id: string; gym_name: string | null; started_at: string; ended_at: string | null; problems: Problem[] };
 export type SongRow = { song_id: string; title: string; artist: string; artwork_url: string | null; preview_url: string; store_url: string | null; length_sec: number; created_at?: string };
 export type GroupRow = { id: string; name: string; invite_code: string; home_gym: string | null; is_public: boolean; created_by: string; group_members: { user_id: string }[] };
+export type MessageRow = { id: string; sender_id: string; recipient_id: string; text: string; has_climb: boolean; climb_id: string | null; created_at: string };
+export type AcceptRow = { user_id: string; other_id: string };
+export type ReadRow = { other_id: string; read_at: string | null; cleared_at: string | null };
 /** A shared climb from this week, for counting. */
 export type WeekRow = { user_id: string; v_grade: number; outcome: string; created_at: string };
 
@@ -146,6 +153,7 @@ function musicColumns(music: Music, songLengthSec?: number) {
     song_start_sec: song?.startTimeSec ?? null,
     song_duration_sec: song?.durationSec ?? null,
     song_length_sec: (song && songLengthSec) ?? null,
+    song_preview_start_sec: song?.previewStartSec ?? null,
   };
 }
 
@@ -163,6 +171,7 @@ function musicFrom(row: ClimbRow): Music {
     ...(row.song_store_url && { storeUrl: row.song_store_url }),
     startTimeSec: row.song_start_sec ?? 0,
     durationSec: row.song_duration_sec ?? 30,
+    ...given({ previewStartSec: row.song_preview_start_sec }),
   };
 }
 
@@ -190,6 +199,7 @@ export function postRow(post: Post, uid: string, state: AppState, deletedAt?: nu
     ...climbColumns(post, uid, state),
     ...musicColumns(post.music),
     problem_id: post.problemId ?? null,
+    pinned_at: post.pinnedAt === undefined ? null : iso(post.pinnedAt),
     logged: false,
     is_draft: false,
     deleted_at: deletedAt === undefined ? null : iso(deletedAt),
@@ -202,6 +212,7 @@ export function draftRow(draft: SavedDraft, uid: string, state: AppState): Climb
     ...climbColumns(draft, uid, state),
     ...musicColumns(draft.music, draft.songLengthSec),
     problem_id: null,
+    pinned_at: null,
     logged: draft.logged,
     is_draft: true,
     deleted_at: null,
@@ -231,6 +242,7 @@ export function postFrom(row: FeedRow, uid: string, gyms: GymBook, hiddenComment
     authorId: who(row.user_id),
     createdAt: ms(row.created_at),
     ...(row.problem_id && { problemId: row.problem_id }),
+    ...(row.pinned_at && { pinnedAt: ms(row.pinned_at) }),
     bumps: row.likes.map((l) => who(l.user_id)),
     comments: row.comments
       .filter((c) => !hiddenComments.has(c.id))
@@ -345,17 +357,46 @@ export function groupFrom(row: GroupRow, uid: string, gyms: GymBook): Group {
   };
 }
 
+export function messageFrom(row: MessageRow, uid: string): Message {
+  const mine = row.sender_id === uid;
+  return {
+    id: row.id,
+    withId: mine ? row.recipient_id : row.sender_id,
+    mine,
+    text: row.text,
+    ...(row.has_climb && { hasClimb: true as const }),
+    ...given({ climbId: row.climb_id }),
+    at: ms(row.created_at),
+  };
+}
+
+/** Without a time: the server sets that itself. */
+export function messageRow(message: Message, uid: string) {
+  const { id, withId, text, hasClimb = false, climbId = null } = message;
+  return { id, sender_id: uid, recipient_id: withId, text, has_climb: hasClimb, climb_id: climbId };
+}
+
+const chatFrom = (row: ReadRow): Chat => ({
+  withId: row.other_id,
+  ...given({ readAt: row.read_at ? ms(row.read_at) : null, clearedAt: row.cleared_at ? ms(row.cleared_at) : null }),
+});
+
 // ------------------------------------------------------------------ the whole account
 
 /** Everything fetched for one account, before translation. */
 export type Fetched = {
   profile: ProfileRow;
   climbs: FeedRow[]; // yours (with drafts and deleted ones) and other people's shared ones
+  extra: FeedRow[]; // other posts, for the Gyms page and in messages; may repeat the ones above
+  messages: MessageRow[];
+  accepts: AcceptRow[]; // by you and of you
+  reads: ReadRow[];
+  followers: string[];
   sessions: SessionRow[];
   songs: SongRow[];
   following: string[];
   blocked: string[];
-  reports: { climb_id: string | null; comment_id: string | null }[];
+  reports: { climb_id: string | null; comment_id: string | null; message_id?: string | null }[];
   groups: GroupRow[];
   publicGroups: GroupRow[];
   people: ProfileRow[];
@@ -363,12 +404,13 @@ export type Fetched = {
 };
 
 /** Everyone whose name could show up somewhere, so their profiles can be fetched. */
-export function peopleIn(data: Pick<Fetched, 'climbs' | 'following' | 'blocked' | 'groups' | 'publicGroups'>, uid: string): string[] {
+export function peopleIn(data: Pick<Fetched, 'climbs' | 'extra' | 'messages' | 'following' | 'blocked' | 'groups' | 'publicGroups'>, uid: string): string[] {
   const ids = new Set([
     ...data.following,
     ...data.blocked,
     ...[...data.groups, ...data.publicGroups].flatMap((g) => g.group_members.map((m) => m.user_id)),
-    ...data.climbs.flatMap((c) => [c.user_id, ...c.tagged_ids, ...c.likes.map((l) => l.user_id), ...c.comments.map((x) => x.user_id)]),
+    ...data.messages.flatMap((m) => [m.sender_id, m.recipient_id]),
+    ...[...data.climbs, ...data.extra].flatMap((c) => [c.user_id, ...c.tagged_ids, ...c.likes.map((l) => l.user_id), ...c.comments.map((x) => x.user_id)]),
   ]);
   ids.delete(uid);
   return [...ids];
@@ -378,7 +420,9 @@ export function cloudData(data: Fetched, uid: string, known: Gym[], photoLink: (
   const gyms = gymBook(known);
   const hiddenComments = new Set(data.reports.flatMap((r) => (r.comment_id ? [r.comment_id] : [])));
   const post = (row: FeedRow) => postFrom(row, uid, gyms, hiddenComments);
-  const published = data.climbs.filter((c) => !c.is_draft);
+  const inFeed = new Set(data.climbs.map((c) => c.id));
+  const extra = [...new Map(data.extra.filter((c) => !inFeed.has(c.id)).map((c) => [c.id, c])).values()];
+  const published = [...data.climbs, ...extra].filter((c) => !c.is_draft);
   const sessions = data.sessions.map((s) => sessionFrom(s, gyms)).sort((a, b) => b.startedAt - a.startedAt);
   const rest = {
     profile: profileFrom(data.profile, gyms, photoLink),
@@ -395,6 +439,12 @@ export function cloudData(data: Fetched, uid: string, known: Gym[], photoLink: (
     reportedPostIds: data.reports.flatMap((r) => (r.climb_id ? [r.climb_id] : [])),
     groups: data.groups.map((g) => groupFrom(g, uid, gyms)),
     publicGroups: data.publicGroups.map((g) => groupFrom(g, uid, gyms)),
+    notInFeed: extra.map((c) => c.id),
+    messages: data.messages.map((m) => messageFrom(m, uid)),
+    chats: data.reads.map(chatFrom),
+    acceptedIds: data.accepts.filter((a) => a.user_id === uid).map((a) => a.other_id),
+    openTo: [...new Set([...data.followers, ...data.accepts.filter((a) => a.other_id === uid).map((a) => a.user_id)])],
+    reportedMessageIds: data.reports.flatMap((r) => (r.message_id ? [r.message_id] : [])),
     people: data.people.map((p) => climberFrom(p, gyms, data.week, photoLink)),
   };
   return { ...rest, gyms: gyms.gyms }; // last, because reading the rows above adds the gyms they name
@@ -485,11 +535,25 @@ export function opsFor(before: AppState, after: AppState, uid: string, filesOf: 
     ops.push(report(id, { climb_id: id, reported_user_id: after.posts.find((p) => p.id === id)?.authorId ?? null }));
   }
 
+  for (const id of added(before.reportedMessageIds, after.reportedMessageIds)) {
+    ops.push(report(id, { message_id: id, reported_user_id: after.messages.find((m) => m.id === id)?.withId ?? null }));
+  }
+
+  const sent = new Set(before.messages.map((m) => m.id));
+  for (const m of after.messages) {
+    if (m.mine && !sent.has(m.id)) ops.push({ op: 'upsert', table: 'messages', row: messageRow(m, uid), on: 'id', keep: true });
+  }
+  for (const c of changes(before.chats, after.chats, (x) => x.withId).saved) {
+    const row = { user_id: uid, other_id: c.withId, read_at: c.readAt === undefined ? null : iso(c.readAt), cleared_at: c.clearedAt === undefined ? null : iso(c.clearedAt) };
+    ops.push({ op: 'upsert', table: 'chat_reads', row, on: 'user_id,other_id' });
+  }
+
   const pair = (table: string, a: string, b: string, from: string[], to: string[]) => {
     ops.push(...added(from, to).map((id): CloudOp => ({ op: 'upsert', table, row: { [a]: uid, [b]: id }, on: `${a},${b}`, keep: true })));
     last.push(...added(to, from).map((id): CloudOp => ({ op: 'delete', table, match: { [a]: uid, [b]: id } })));
   };
   pair('follows', 'follower_id', 'following_id', before.friendIds, after.friendIds);
+  pair('chat_accepts', 'user_id', 'other_id', before.acceptedIds, after.acceptedIds);
   pair('blocks', 'blocker_id', 'blocked_id', before.blockedIds, after.blockedIds);
 
   const isIn = (s: AppState, id: string) => s.groups.some((g) => g.id === id);

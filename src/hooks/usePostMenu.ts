@@ -6,7 +6,7 @@ import { useStore } from '../lib/store';
 import type { Post } from '../types';
 import { useClimbers } from './useClimbers';
 
-/** Opens a post's ··· menu: edit or delete your own, report or block for anyone else's. */
+/** Opens a post's ··· menu: edit, pin or delete your own; message, report or block for anyone else's. */
 export function usePostMenu(): (post: Post, onDeleted?: () => void) => void {
   const { state, dispatch, cloud } = useStore();
   const { nameOf } = useClimbers();
@@ -37,6 +37,12 @@ export function usePostMenu(): (post: Post, onDeleted?: () => void) => void {
       onDeleted?.();
     };
 
+    const pinned = post.pinnedAt !== undefined;
+    const pin = () => {
+      dispatch({ type: 'pinPost', postId: post.id, at: pinned ? null : Date.now() });
+      toast(pinned ? 'Unpinned from your profile' : 'Pinned to the top of your profile');
+    };
+
     const report = () => {
       dispatch({ type: 'report', postId: post.id });
       dialog({
@@ -51,10 +57,12 @@ export function usePostMenu(): (post: Post, onDeleted?: () => void) => void {
       choices: mine
         ? [
             { label: 'Edit post', kind: 'primary', onClick: edit },
+            { label: pinned ? 'Unpin from profile' : 'Pin to profile', onClick: pin },
             { label: 'Delete post', kind: 'danger', onClick: remove },
             { label: 'Cancel' },
           ]
         : [
+            { label: `Message ${author}`, onClick: () => nav.open({ kind: 'chat', withId: post.authorId }) },
             { label: 'Report post', kind: 'danger', onClick: report },
             { label: `Block ${author}`, kind: 'danger', onClick: () => dispatch({ type: 'block', climberId: post.authorId }) },
             { label: 'Cancel' },

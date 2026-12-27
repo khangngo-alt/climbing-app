@@ -3,25 +3,31 @@
 
   npm run build
   python3 scripts/e2e.py            # needs: pip install playwright, and Google Chrome
-  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit, gyms,
-                                    # settings, cloud, offline or account
+  python3 scripts/e2e.py feed       # just one flow: feed, sessions, capture, music, social, drafts, edit, profile, gyms,
+                                    # settings, cloud, messages, offline or account
 
-The flows don't depend on each other, so by default they run at the same time.
+The flows don't depend on each other, so by default several run at the same time.
 Apple's songs, the gym map and Supabase are faked, so this works offline and never touches real data.
-Most flows run in the demo; cloud, offline and account cover the parts with a login.
+Most flows run in the demo; cloud, messages, offline and account cover the parts with a login.
 
 This runs in desktop Chrome. It does NOT test the iPhone; check the camera, sound and
 saved clips on a real phone.
 """
+import datetime
 import functools
 import http.server
+import io
 import json
+import math
 import os
 import re
 import struct
 import subprocess
 import sys
 import threading
+import uuid
+import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote_plus
 
@@ -58,6 +64,20 @@ SONGS = {"results": [
      "trackViewUrl": "https://music.apple.com/us/album/summit/1?i=101"},
     {"trackId": 102, "trackName": "No Preview", "artistName": "Nobody", "trackTimeMillis": 1000},
 ]}
+
+
+@functools.cache
+def preview():
+    """30 seconds of sound, like Apple's previews: a beat, twice a second, over a changing note."""
+    rate = 8000
+    wave_at = lambda t: (1 - t * 2 % 1) * 0.5 * math.sin(2 * math.pi * 90 * t) + 0.3 * math.sin(2 * math.pi * (300 + 200 * int(t * 3 % 5)) * t)
+    file = io.BytesIO()
+    with wave.open(file, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(b"".join(struct.pack("<h", int(20000 * wave_at(n / rate))) for n in range(30 * rate)))
+    return file.getvalue()
 
 
 CHART = {"feed": {"entry": [
@@ -161,8 +181,15 @@ class App:
         route.fulfill(json=body, headers={"Access-Control-Allow-Origin": "*"})
 
     def _media(self, route):
-        name = "demo/cave.jpg" if route.request.url.endswith(".jpg") else "music/send-train.mp3"
-        route.fulfill(path=str(ROOT / "public" / name), headers={"Access-Control-Allow-Origin": "*"})
+        cors = {"Access-Control-Allow-Origin": "*"}
+        if route.request.url.endswith(".jpg"):
+            return route.fulfill(path=str(ROOT / "public" / "demo/cave.jpg"), headers=cors)
+        # like Apple, answer requests for part of the file: without that a browser can't skip ahead in it
+        song = preview()
+        first, _, last = route.request.headers.get("range", "bytes=0-").removeprefix("bytes=").partition("-")
+        first, last = int(first), int(last or len(song) - 1)
+        route.fulfill(status=206, body=song[first:last + 1], content_type="audio/wav",
+                      headers={**cors, "Accept-Ranges": "bytes", "Content-Range": f"bytes {first}-{last}/{len(song)}"})
 
     def button(self, name, exact=True):
         return self.page.get_by_role("button", name=name, exact=exact)
@@ -175,7 +202,8 @@ class App:
         self.page.get_by_role("tab", name=name, exact=True).click()
 
     def see(self, text):
-        expect(self.page.get_by_text(text).first).to_be_visible()
+        # screens stay in the page, hidden, under what opened from them
+        expect(self.page.get_by_text(text).filter(visible=True).first).to_be_visible()
 
     def playing(self):
         self.page.wait_for_timeout(700)
@@ -184,6 +212,9 @@ class App:
     def videos(self):
         return self.page.evaluate("window.__players.filter(m => !m.paused && m.tagName === 'VIDEO')"
                                   ".map(m => ({muted: m.muted, time: m.currentTime, width: m.videoWidth}))")
+
+    def song_time(self):
+        return self.page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime")
 
     def saved(self):
         return json.loads(self.page.evaluate("localStorage.getItem('topout-state-v1')"))
@@ -344,10 +375,12 @@ def feed(app, **_):
     assert app.playing() == [], "switching feed pages must stop sound"
     app.tab("Gyms")
     app.see("Your home gym")
+    app.see("Finally stuck the last move")
+    assert app.playing() == BOTH, "posts from your gym play here too"
     app.tab("Friends")
     step("sound stops in the background, on other tabs and pages")
 
-    for name, title in (("Notifications", "No new notifications"), ("Messages", "Messages coming soon")):
+    for name, title in (("Notifications", "No new notifications"),):
         app.tap(name)
         app.see(title)
         app.tap("OK")
@@ -360,10 +393,30 @@ def feed(app, **_):
     like.click()
     app.see("Liked by Dev P. and 1 other")
     app.button("Share").first.click()
-    app.see("Share to iMessage / Instagram — Coming Soon")
-    assert app.playing() == BOTH, "the share note must not stop the clip"
-    app.shot("feed-toast")
-    expect(page.get_by_text("Coming Soon")).to_have_count(0)  # goes away by itself
+    app.see("Send to…")
+    page.get_by_label("Add a message").fill("Look at that heel")
+    app.tap("Send to Noor A.")
+    expect(app.button("Sent to Noor A.")).to_be_disabled()
+    app.shot("send-climb")
+    app.tap("Close")
+    assert app.playing() == BOTH, "closing it carries on with the clip"
+    app.tap("Messages")
+    app.see("You: Look at that heel")
+    app.tap("New message", "Message Dev P.")
+    app.see("sample climbers can’t answer")
+    page.get_by_label("Message", exact=True).fill("shit")
+    app.tap("Send")
+    app.see("Check your wording")
+    app.tap("Edit")
+    page.get_by_label("Message", exact=True).fill("Climb tonight?")
+    page.keyboard.press("Enter")
+    app.see("Climb tonight?")
+    app.tap("Back")
+    app.see("You: Climb tonight?")
+    page.reload()
+    app.tap("Messages")
+    app.see("You: Climb tonight?")
+    app.tap("Back")
     for badge in ("Slab", "Crimpy", "V4", "Send"):
         expect(page.locator("[data-clip=sample-1]").get_by_text(badge, exact=True)).to_be_visible()
     expect(page.locator("[data-clip=sample-2]").get_by_text("+1", exact=True)).to_be_visible()  # three styles
@@ -684,10 +737,27 @@ def music(app, launch, **_):
     app.button("Summit Song The Crimps").click()
     app.see("30-second preview")
     assert app.playing() == ["AUDIO"], "the preview plays while you choose"
-    page.get_by_role("slider", name="Song start").fill("45")
-    page.get_by_role("slider", name="Song length").fill("15")
-    app.see("0:45 to 1:00")
+    app.see("0:00 to 0:15")
+    start = page.get_by_role("slider", name="Song start")
+    box = start.bounding_box()  # half of the 30 seconds
+    x, y = box["x"] + 60, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + box["width"] * 7 / 15, y, steps=8)
+    page.mouse.up()
+    app.see("0:07 to 0:22")
+    start.press("ArrowRight")
+    app.see("0:08 to 0:23")
+    page.wait_for_timeout(500)
+    assert 8 <= app.song_time() < 10, f"dragging moves what you hear: {app.song_time()}"
     app.shot("song-scrubber")
+    page.get_by_role("slider", name="Song length").fill("30")
+    app.see("Shorten the length to slide it")
+    page.get_by_role("slider", name="Song length").fill("15")
+    start.press("PageUp")
+    start.press("ArrowLeft")
+    start.press("ArrowLeft")
+    app.see("0:08 to 0:23")
     app.tap("Pause preview")
     assert app.playing() == []
     app.tap("Use this song")
@@ -695,7 +765,7 @@ def music(app, launch, **_):
     app.tap("Play clip")
     assert app.playing() == BOTH
     app.button("Summit Song The Crimps").click()  # reopens where you left it
-    app.see("0:45 to 1:00")
+    app.see("0:08 to 0:23")
     app.tap("Use this song")
     page.get_by_label("Caption").fill("With a song")
     app.shot("details-song")
@@ -708,12 +778,13 @@ def music(app, launch, **_):
     assert saved == {
         "kind": "song", "songId": "101", "title": "Summit Song", "artist": "The Crimps",
         "artworkUrl": "https://preview.test/200x200bb.jpg", "previewUrl": "https://preview.test/101.m4a",
-        "storeUrl": "https://music.apple.com/us/album/summit/1?i=101", "startTimeSec": 45, "durationSec": 15,
+        "storeUrl": "https://music.apple.com/us/album/summit/1?i=101", "startTimeSec": 0, "previewStartSec": 8, "durationSec": 15,
     }, saved
-    # near the end of the chosen length, the preview goes back to its start
-    page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime = 14.6")
+    assert 8 <= app.song_time() < 15, f"the post plays the chosen part: {app.song_time()}"
+    # at the end of the chosen part, the song goes back to its start
+    page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime = 22.6")
     page.wait_for_timeout(1200)
-    assert page.evaluate("window.__players.find(m => m.tagName === 'AUDIO').currentTime") < 3
+    assert 8 <= app.song_time() < 11, app.song_time()
     app.see("The Crimps · Summit Song")
     # after a tap, the bars follow the real sound rather than pulsing by themselves
     page.wait_for_function("document.querySelector('[data-beat]')?.dataset.mode === 'live'")
@@ -721,6 +792,33 @@ def music(app, launch, **_):
     seen = {page.evaluate(heights) for _ in range(12) if page.wait_for_timeout(100) is None}
     assert len(seen) > 5, f"the bars should move with the song: {seen}"
     step("search, scrub, attach and play a song, bars follow the sound")
+
+    # a post from before parts of the preview could be chosen
+    page.evaluate("""() => {
+      const state = JSON.parse(localStorage.getItem('topout-state-v1'));
+      const { previewStartSec, ...old } = state.posts[0].music;
+      state.posts[0].music = { ...old, startTimeSec: 45, durationSec: 30 };
+      localStorage.setItem('topout-state-v1', JSON.stringify(state));
+    }""")
+    page.reload()
+    app.see("With a song")
+    app.playing()
+    assert app.song_time() < 5, "it keeps playing from the beginning"
+    app.tab("Me tab")
+    app.button(re.compile("^Open V")).first.click()
+    app.tap("Options for your post", "Edit post")
+    app.button("Summit Song The Crimps").click()
+    app.see("0:00 to 0:30")
+    page.get_by_role("slider", name="Song length").fill("10")
+    page.get_by_role("slider", name="Song start").press("PageUp")
+    app.see("0:10 to 0:20")
+    app.tap("Use this song", "Save changes")
+    app.see("Your climb")
+    assert app.playing() == BOTH and 10 <= app.song_time() < 14, app.song_time()
+    app.tap("Close")
+    app.tab("Feed tab")
+    app.playing()
+    step("choose a new part for a song that's already posted")
 
     # A browser that wants a tap before any sound. Chrome counts Playwright looking at the page
     # as a tap, so open a ready-made account and leave it alone until the clip has started.
@@ -748,13 +846,15 @@ def music(app, launch, **_):
         to_song(phone)
         phone.page.get_by_label("Search music").fill("native")
         phone.button("Native Song Phone").click()
-        phone.page.get_by_role("slider", name="Song start").fill("60")
+        for _ in range(6 if subscribed else 1):
+            phone.page.get_by_role("slider", name="Song start").press("PageUp")
+        phone.see("1:00 to 1:15" if subscribed else "0:10 to 0:25")
         phone.tap("Use this song", "Post Send")
         phone.see(" – 2 tries")
         assert phone.playing() == (["VIDEO"] if subscribed else BOTH), "previews are only for non-subscribers"
         plays = [c[1] for c in phone.page.evaluate("window.__calls") if c[0] == "play"]
         if subscribed:
-            assert plays[-1] == {"songId": "9", "startTimeSec": 60, "durationSec": 30}, plays
+            assert plays[-1] == {"songId": "9", "startTimeSec": 60, "durationSec": 15}, plays
             phone.background(True)
             assert phone.page.evaluate("window.__calls.at(-1)[0]") == "pause"
             phone.background(False)
@@ -883,7 +983,7 @@ def drafts(app, **_):
     app.tap("Next", "V6", "Flash", "Crimpy", "Add music")
     page.get_by_label("Search music").fill("summit")
     app.button("Summit Song The Crimps").click()
-    page.get_by_role("slider", name="Song start").fill("50")
+    page.get_by_role("slider", name="Song start").press("PageUp")
     app.tap("Use this song")
     page.get_by_label("Caption").fill("Later")
     app.tap("Save Draft")
@@ -904,7 +1004,7 @@ def drafts(app, **_):
     assert app.playing() == BOTH, "the saved clip and song should come back"
     assert app.videos()[0]["width"] > 0
     app.button("Summit Song The Crimps").click()
-    app.see("0:50 to 1:20")
+    app.see("0:10 to 0:25")
     app.tap("Use this song", "Close")  # nothing changed, so nothing to ask
     expect(page.get_by_role("dialog")).to_have_count(0)
     step("save a draft, reload, resume")
@@ -927,7 +1027,7 @@ def drafts(app, **_):
     app.see("Later")
     state = app.saved()
     assert state["drafts"] == [] and state["posts"][0]["grade"] == 7
-    assert state["posts"][0]["music"]["startTimeSec"] == 50
+    assert state["posts"][0]["music"]["previewStartSec"] == 10
     page.reload()
     app.see("Later")
     app.playing()
@@ -1020,6 +1120,70 @@ def edit(app, **_):
     app.playing()
     assert app.videos()[0]["width"] > 0, "the clip must survive editing"
     step("edit a post, discard, save, log follows")
+
+
+@flow
+def profile(app, **_):
+    page = app.page
+    app.onboard()
+    for grade in ("V4", "V5", "V6"):
+        app.tab("New climb")
+        app.tap("Use demo clip", "Next", grade, "Flash", "Post Send")
+        app.see("Finally stuck the last move")
+    app.tab("Me tab")
+
+    def grid():
+        return [b.get_attribute("aria-label") for b in page.get_by_role("list", name="Your climbs").get_by_role("button").all()]
+
+    def swipe(by):
+        page.mouse.move(195, 400)
+        page.mouse.wheel(0, by)
+
+    def showing(name):
+        page.get_by_role("dialog", name=name).wait_for()
+        assert app.playing() == ["VIDEO"], "only the clip on screen plays"
+
+    assert grid() == ["Open V6, Flash", "Open V5, Flash", "Open V4, Flash"]
+    app.tap("Open V6, Flash")
+    showing("V6, Flash")
+    swipe(500)
+    showing("V5, Flash")
+    app.shot("climb-swiped")
+    app.tap("Comments, 0")
+    app.see("No comments yet")
+    page.get_by_label("Comment", exact=True).fill("Which one?")
+    app.keyboard(300)
+    app.tap("Send")
+    app.keyboard(0)
+    page.keyboard.press("Escape")
+    showing("V5, Flash")
+    app.button("Comments, 1").wait_for()
+    swipe(500)
+    showing("V4, Flash")
+    swipe(500)
+    showing("V4, Flash")  # the last one
+    swipe(-500)
+    showing("V5, Flash")
+    app.tap("Close")
+    assert app.playing() == []
+    step("swipe between climbs, comments come back to the right one")
+
+    app.tap("Open V4, Flash")  # opens on the one you tapped, not the first
+    showing("V4, Flash")
+    app.tap("Options for your post", "Pin to profile")
+    app.see("Pinned to the top of your profile")
+    showing("V4, Flash")  # stays put
+    app.tap("Close")
+    assert grid() == ["Open V4, Flash, pinned", "Open V6, Flash", "Open V5, Flash"], grid()
+    app.shot("grid-pinned")
+    app.tap("Open V5, Flash", "Options for your post", "Pin to profile", "Close")
+    page.reload()
+    app.tab("Me tab")
+    app.button("Open V5, Flash, pinned").wait_for()
+    assert grid() == ["Open V5, Flash, pinned", "Open V4, Flash, pinned", "Open V6, Flash"], grid()
+    app.tap("Open V5, Flash, pinned", "Options for your post", "Unpin from profile", "Close")
+    assert grid() == ["Open V4, Flash, pinned", "Open V6, Flash", "Open V5, Flash"], grid()
+    step("pin, reload, unpin")
 
 
 @flow
@@ -1262,12 +1426,13 @@ def cloud(launch, server, **_):
     page.get_by_label("Search music").fill("summit")
     ana.tap("Save Summit Song")
     ana.button("Summit Song The Crimps").click()
+    page.get_by_role("slider", name="Song start").press("PageUp")
     ana.tap("Use this song", "Post Send")
     ana.see("First real send")
     until(ana, lambda: db["climbs"] and db["climbs"][0]["video_url"], "clip uploaded")
     row = db["climbs"][0]
     assert row["video_url"].startswith(me["id"] + "/") and row["thumbnail_url"].endswith(".jpg"), row
-    assert row["song_title"] == "Summit Song" and row["song_duration_sec"] == 30 and row["gym_name"] == "Granite Hall", row
+    assert row["song_title"] == "Summit Song" and row["song_duration_sec"] == 15 and row["song_preview_start_sec"] == 10 and row["gym_name"] == "Granite Hall", row
     assert row["outcome"] == "send" and row["audience"] == "everyone" and not row["is_draft"], row
     assert [s["song_id"] for s in db["saved_songs"]] == ["101"] and len(db["sessions"]) == 1
     assert ana.playing() == BOTH and ana.videos()[0]["width"] > 0
@@ -1276,7 +1441,19 @@ def cloud(launch, server, **_):
     ana.playing()
     assert ana.videos()[0]["width"] > 0, "after a reload the clip comes from the server"
     ana.shot("cloud-feed")
-    step("post a clip with a song: file, row, log and saved song all reach the server")
+    assert 10 <= ana.song_time() < 25, "so does the part of the song"
+    ana.tab("Me tab")
+    ana.tap("Open V3, Send", "Options for your post", "Pin to profile", "Close")
+    until(ana, lambda: db["climbs"][0]["pinned_at"], "pin saved")
+    second = launch(play, server=server)
+    second.log_in("ana@example.com")
+    second.see("First real send")
+    second.tab("Me tab")
+    second.button("Open V3, Send, pinned").wait_for()
+    second.context.close()
+    ana.tab("Feed tab")
+    ana.see("First real send")
+    step("post a clip with a song: file, row, log, saved song and pin all reach the server")
 
     bo = launch(play, server=server)
     bo.log_in("bo@example.com")
@@ -1518,6 +1695,160 @@ def offline(launch, server, **_):
     step("a change the server refuses is taken back, and says so")
 
 
+@flow
+def messages(launch, server, **_):
+    """The gym's posts, and two climbers writing to each other."""
+    play = ["--autoplay-policy=no-user-gesture-required"]
+    db = server.tables
+    people = {name: server.add_user(f"{name}@example.com", "climbing123", name, f"{name.title()} Test", gym)
+              for name, gym in (("ana", "Granite Hall"), ("bo", "Far Crag"), ("cy", "granite hall"), ("dee", "Far Crag"))}
+    ana = launch(play, server=server)
+    ana.log_in("ana@example.com")
+    ana.see("Nothing here yet")
+    post_clip(ana, "Ana on the slab")
+    ana.tap("Post Send")
+    ana.see("Ana on the slab")
+    until(ana, lambda: db["climbs"] and db["climbs"][0]["video_url"], "clip uploaded")
+
+    def add_climb(who, gym, caption, days=1, **more):
+        at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat()
+        db["climbs"].append({**db["climbs"][0], "id": str(uuid.uuid4()), "user_id": people[who], "gym_name": gym, "caption": caption, "created_at": at, **more})
+
+    add_climb("bo", "Granite Hall", "Bo visiting")
+    add_climb("cy", "Somewhere Else", "Cy on a trip")
+    add_climb("dee", "Far Crag", "Dee far away")
+    add_climb("cy", "Granite Hall", "Cy keeps this", audience="me")
+    for n in range(50):
+        add_climb("dee", "Far Crag", f"Filler {n}", days=0.5)
+    ana.page.reload()
+    ana.see("Ana on the slab")
+    ana.tab("Gyms")
+    ana.see("Bo visiting")  # too old for the 50 newest, so it was fetched for this page
+    ana.see("Cy on a trip")
+    assert ana.page.get_by_role("article").count() == 3, "nothing private or from elsewhere"
+    ana.shot("gym-posts")
+    ana.tab("For You")
+    expect(ana.page.get_by_text("Bo visiting")).to_have_count(0)
+    ana.tab("Gyms")
+    ana.tap("Change home gym")
+    ana.page.get_by_label("Search gyms").fill("Far Crag")
+    ana.page.get_by_role("button", name=re.compile("^Far Crag")).click()  # known already
+    ana.see("Filler 0")
+    expect(ana.page.get_by_text("Cy on a trip")).to_have_count(0)
+    ana.tap("Change home gym")
+    ana.page.get_by_label("Search gyms").fill("Empty Barn")
+    ana.tap("Use “Empty Barn” as my gym")
+    ana.see("Ana on the slab")  # yours count as well
+    until(ana, lambda: next(p for p in db["profiles"] if p["username"] == "ana")["home_gym"] == "Empty Barn", "gym saved")
+    db["climbs"][:] = [c for c in db["climbs"] if not c["caption"].startswith("Filler")]
+    step("gym page: visitors and locals, nothing private, follows a change of gym")
+
+    bo = launch(play, server=server)
+    bo.log_in("bo@example.com")
+    bo.see("Ana on the slab")
+    bo.tap("Options for Ana Test's post", "Message Ana Test")
+    bo.see("this arrives as a request")
+    bo.page.get_by_label("Message", exact=True).fill("How did you do the start?")
+    bo.shot("chat-first")
+    bo.tap("Send")
+    bo.see("You can send more once Ana accepts")
+    expect(bo.page.get_by_label("Message", exact=True)).to_have_count(0)
+    until(bo, lambda: len(db["messages"]) == 1, "message saved")
+    ana.tab("For You")
+    ana.button("Messages, 1 unread").click()  # arrived by itself
+    ana.shot("messages-request")
+    ana.tap("Requests (1)")
+    ana.page.get_by_role("button", name=re.compile("^Bo Test")).click()
+    ana.see("Bo wants to write to you")
+    ana.shot("chat-request")
+    ana.tap("Accept")
+    until(ana, lambda: len(db["chat_accepts"]) == 1, "accepted")
+    bo.page.get_by_label("Message", exact=True).fill("Left foot high?")  # opens up by itself
+    bo.tap("Send")
+    ana.see("Left foot high?")
+    step("a stranger's message waits as a request; accepting opens the conversation, live")
+
+    ana.tap("Send a climb")
+    ana.page.get_by_role("button", name=re.compile("^Send V3")).click()
+    ana.see("Climb: V3")
+    ana.page.get_by_label("Message", exact=True).fill("Yes, watch this")
+    ana.shot("chat-attach")
+    ana.tap("Send")
+    bo.see("Yes, watch this")
+    bo.shot("chat")
+    bo.page.get_by_role("button", name=re.compile("^Open V3")).click()
+    bo.page.get_by_role("dialog", name=re.compile("^V3")).wait_for()
+    assert bo.playing() == ["VIDEO"]
+    bo.shot("chat-climb")
+    bo.tap("Comments, 0")
+    bo.see("No comments yet")
+    bo.page.keyboard.press("Escape")
+    bo.tap("Close")
+    bo.see("Yes, watch this")
+    assert bo.playing() == [], "back in the conversation, the clip stops"
+    bo.tap("Back")
+    assert bo.playing() == ["VIDEO"], "and back on the feed it carries on"
+    expect(bo.button("Messages")).to_be_visible()  # nothing unread
+    bo.button("Share").first.click()
+    bo.page.get_by_label("Add a message").fill("Seen this?")
+    bo.tap("Send to Ana Test", "Close")
+    ana.see("Seen this?")
+    expect(ana.page.get_by_role("button", name=re.compile("^Open V3"))).to_have_count(2)
+    climb = db["climbs"][0]
+    climb["audience"] = "me"  # Ana makes it private, on another device
+    bo.page.reload()
+    bo.tap("Messages")
+    bo.page.get_by_role("button", name=re.compile("^Ana Test")).click()
+    bo.see("This climb isn’t available")
+    climb["audience"] = "everyone"
+    step("send a climb from a conversation and from a post, open it, come back; private ones close")
+
+    ana.keyboard(300)
+    ana.shot("chat-keyboard")
+    ana.keyboard(0)
+    ana.page.wait_for_timeout(1500)
+    server.down = True
+    ana.page.get_by_label("Message", exact=True).fill("Sent from the cave")
+    ana.tap("Send")
+    ana.see("Sent from the cave")
+    count = len(db["messages"])
+    ana.page.wait_for_timeout(500)
+    assert len(db["messages"]) == count
+    server.down = False
+    ana.page.evaluate("window.dispatchEvent(new Event('online'))")
+    until(ana, lambda: len(db["messages"]) == count + 1, "message sent once back online")
+    bo.see("Sent from the cave")
+    step("messages written offline go out later")
+
+    ana.tap("Options for Bo Test", "Delete conversation")
+    ana.see("Swap beta with other climbers")
+    until(ana, lambda: any(c["cleared_at"] for c in db["chat_reads"]), "deleted for Ana")
+    ana.page.reload()
+    ana.tap("Messages")
+    ana.see("Swap beta with other climbers")
+    bo.page.get_by_label("Message", exact=True).fill("Still there?")
+    bo.tap("Send")
+    ana.page.get_by_role("button", name=re.compile("^Bo Test")).click()
+    ana.see("Still there?")
+    expect(ana.page.get_by_text("Left foot high?")).to_have_count(0)
+    ana.tap("Options for Bo Test", "Report and block")
+    ana.see("Reported and blocked")
+    ana.tap("OK")
+    ana.see("Swap beta with other climbers")
+    until(ana, lambda: db["reports"] and db["blocks"], "report and block saved")
+    assert db["reports"][0]["message_id"] == db["messages"][0]["id"], db["reports"]
+    bo.page.reload()
+    bo.tap("Messages")
+    bo.see("Swap beta with other climbers")
+    ana.tap("Back")
+    ana.tab("Me tab")
+    ana.tap("Settings", "Blocked Accounts", "Unblock Bo Test", "Back", "Back")
+    ana.tab("Feed tab")
+    ana.tap("Messages")
+    ana.page.get_by_role("button", name=re.compile("^Bo Test")).wait_for()
+    step("delete for one side, report, block, unblock")
+
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -1540,7 +1871,7 @@ def run(name):
             return App(browser, url, errors, init, storage, server, **context)
 
         # flows with accounts open their own windows
-        app = None if name in ("cloud", "account", "offline") else launch(["--autoplay-policy=no-user-gesture-required"])
+        app = None if name in ("cloud", "account", "offline", "messages") else launch(["--autoplay-policy=no-user-gesture-required"])
         try:
             FLOWS[name](app=app, launch=launch, server=FakeSupabase())
         except Exception:
@@ -1562,11 +1893,15 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         run(sys.argv[1])
     else:
-        jobs = {name: subprocess.Popen([sys.executable, __file__, name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for name in FLOWS}
+        # a few at a time: with all of them at once, pages load too slowly and flows time out
+        pool = ThreadPoolExecutor(max(2, (os.cpu_count() or 4) // 2))
+        start = lambda name: subprocess.run([sys.executable, __file__, name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        jobs = {name: pool.submit(start, name) for name in FLOWS}
         failed = []
         for name, job in jobs.items():
-            print(f"\n{name}\n{job.communicate()[0].rstrip()}", flush=True)
-            if job.returncode:
+            done = job.result()
+            print(f"\n{name}\n{done.stdout.rstrip()}", flush=True)
+            if done.returncode:
                 failed.append(name)
         if failed:
             sys.exit(f"\nFailed: {', '.join(failed)}")

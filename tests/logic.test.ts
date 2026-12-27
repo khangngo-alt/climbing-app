@@ -6,6 +6,11 @@ import {
   bandLevels,
   moveBars,
   bestClip,
+  chatList,
+  gymPosts,
+  isRequest,
+  mayWrite,
+  messagesWith,
   clampSegment,
   cleanCode,
   clampTrim,
@@ -28,6 +33,7 @@ import {
   newAttempt,
   outcomeOf,
   parseChart,
+  PREVIEW_SEC,
   parseGyms,
   parseSongs,
   parseState,
@@ -47,7 +53,7 @@ import {
   weeklyClimbs,
   type Action,
 } from '../src/lib/logic.ts';
-import type { AppState, Climber, Group, Post, SavedDraft, Session, Song } from '../src/types.ts';
+import type { Message, AppState, Climber, Group, Post, SavedDraft, Session, Song } from '../src/types.ts';
 
 const run = (actions: Action[], from: AppState = emptyState) => actions.reduce(reducer, from);
 
@@ -211,10 +217,12 @@ test('trims stay 15 to 30 seconds and inside the clip', () => {
   assert.deepEqual(clampTrim({ startSec: 3, endSec: 5 }, 8), { startSec: 0, endSec: 8 }); // short clips stay whole
 });
 
-test('song segments stay 15 to 30 seconds and inside the song', () => {
+test('song segments stay 5 to 30 seconds and inside the song', () => {
   assert.deepEqual(clampSegment({ startTimeSec: 45, durationSec: 20 }, 200), { startTimeSec: 45, durationSec: 20 });
   assert.deepEqual(clampSegment({ startTimeSec: 195, durationSec: 99 }, 200), { startTimeSec: 170, durationSec: 30 });
-  assert.deepEqual(clampSegment({ startTimeSec: -5, durationSec: 1 }, 200), { startTimeSec: 0, durationSec: 15 });
+  assert.deepEqual(clampSegment({ startTimeSec: -5, durationSec: 1 }, 200), { startTimeSec: 0, durationSec: 5 });
+  assert.deepEqual(clampSegment({ startTimeSec: 28, durationSec: 15 }, PREVIEW_SEC), { startTimeSec: 15, durationSec: 15 });
+  assert.deepEqual(clampSegment({ startTimeSec: 8.34, durationSec: 5 }, PREVIEW_SEC), { startTimeSec: 8.3, durationSec: 5 }); // smooth to drag
   assert.deepEqual(clampSegment({ startTimeSec: 4, durationSec: 20 }, 10), { startTimeSec: 0, durationSec: 10 });
 });
 
@@ -582,4 +590,77 @@ test('profile extras survive a reload, and older saves get an empty trash', () =
   assert.deepEqual(parseState(JSON.stringify(s)), s);
   const { trash: _, signedOut: __, ...old } = s;
   assert.deepEqual(parseState(JSON.stringify(old)), s);
+});
+
+test('a pin survives editing, deleting and restoring, until you take it off', () => {
+  const mine: Post = { ...post('x', 'me'), music: { kind: 'none' } };
+  const { id: _, ...changes } = mine;
+  let s = run([
+    { type: 'pinPost', postId: 'x', at: 5 },
+    { type: 'editPost', postId: 'x', changes: { ...changes, grade: 9 }, sessionId: 'n' },
+    { type: 'deletePost', postId: 'x', at: 1 },
+    { type: 'restorePost', postId: 'x' },
+  ], { ...emptyState, posts: [mine] });
+  assert.equal(s.posts[0].pinnedAt, 5);
+  assert.equal(s.posts[0].grade, 9);
+  s = run([{ type: 'pinPost', postId: 'x', at: null }], s);
+  assert.equal('pinnedAt' in s.posts[0], false);
+});
+
+test('the gym page: filmed at my gym by anyone, or by its climbers anywhere', () => {
+  const climbers = [{ id: 'bo', gymId: 'home' }, { id: 'cy', gymId: 'far' }] as Climber[];
+  const state: AppState = {
+    ...emptyState,
+    profile: { name: 'K', username: 'kkk', bio: '', gymId: 'home' },
+    posts: [
+      post('visitor', 'cy', 'home', 5), post('local', 'bo', 'far', 4), post('mine', 'me', 'far', 3), post('neither', 'cy', 'far', 9),
+      { ...post('private', 'me', 'home', 8), audience: 'me' }, post('blocked', 'dee', 'home', 7),
+    ],
+    blockedIds: ['dee'],
+  };
+  assert.deepEqual(gymPosts(state, climbers).map((p) => p.id), ['visitor', 'local', 'mine']);
+  assert.deepEqual(gymPosts({ ...state, profile: { ...state.profile!, gymId: '' } }, climbers), []);
+});
+
+const msg = (id: string, withId: string, mine: boolean, at: number): Message => ({ id, withId, mine, text: id, at });
+
+test('conversations: latest first, unread, requests, blocked ones hidden', () => {
+  let s: AppState = {
+    ...emptyState,
+    friendIds: ['ana'],
+    blockedIds: ['eve'],
+    messages: [msg('b1', 'bo', false, 30), msg('a2', 'ana', false, 20), msg('a1', 'ana', true, 10), msg('e', 'eve', false, 99), msg('a3', 'ana', false, 25)],
+  };
+  assert.deepEqual(chatList(s).map((c) => [c.withId, c.last.id, c.unread, c.request]), [['bo', 'b1', 1, true], ['ana', 'a3', 2, false]]);
+  assert.deepEqual(messagesWith(s, 'ana').map((m) => m.id), ['a1', 'a2', 'a3']);
+  s = run([{ type: 'readChat', withId: 'ana' }], s);
+  assert.equal(chatList(s)[1].unread, 0);
+  assert.equal(run([{ type: 'readChat', withId: 'ana' }], s), s, 'reading again changes nothing');
+  assert.equal(isRequest(run([{ type: 'acceptChat', withId: 'bo' }], s), 'bo'), false);
+  assert.equal(isRequest(run([{ type: 'addFriend', climberId: 'bo' }], s), 'bo'), false);
+  assert.equal(isRequest(run([{ type: 'sendMessage', message: msg('r', 'bo', true, 1) }], s), 'bo'), false);
+});
+
+test('a stranger can be sent one message until they open up', () => {
+  assert.equal(mayWrite(emptyState, 'bo'), true);
+  const s = run([{ type: 'sendMessage', message: msg('1', 'bo', true, 5) }]);
+  assert.equal(mayWrite(s, 'bo'), false);
+  assert.equal(mayWrite({ ...s, openTo: ['bo'] }, 'bo'), true);
+  assert.equal(mayWrite(run([{ type: 'receiveMessage', message: msg('2', 'bo', false, 6) }], s), 'bo'), true);
+});
+
+test('deleting a conversation hides it until something new arrives; clocks may be off', () => {
+  let s = run([{ type: 'receiveMessage', message: msg('1', 'bo', false, 500) }, { type: 'sendMessage', message: msg('2', 'bo', true, 100) }]);
+  assert.deepEqual(messagesWith(s, 'bo').map((m) => m.id), ['1', '2'], 'an answer comes after what it answers');
+  s = run([{ type: 'receiveMessage', message: msg('2', 'bo', true, 600) }], s);
+  assert.equal(s.messages.length, 2, 'the server’s copy replaces mine');
+  s = run([{ type: 'deleteChat', withId: 'bo' }], s);
+  assert.deepEqual(chatList(s), []);
+  s = run([{ type: 'receiveMessage', message: msg('3', 'bo', false, 700) }], s);
+  assert.deepEqual(messagesWith(s, 'bo').map((m) => m.id), ['3']);
+});
+
+test('data saved before messages existed still loads', () => {
+  const { messages: _m, chats: _c, acceptedIds: _a, openTo: _o, notInFeed: _n, reportedMessageIds: _r, ...old } = emptyState;
+  assert.deepEqual(parseState(JSON.stringify(old)), emptyState);
 });
